@@ -61,6 +61,7 @@ cp.txt
 
 # Agent session scratch (plans, notes)
 .hermes/
+.myteam/
 
 # Experiment configs, seeds and prototype bags: data, kept local
 Experiments/
