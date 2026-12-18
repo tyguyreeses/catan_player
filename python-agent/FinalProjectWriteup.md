@@ -15,8 +15,8 @@ Completed results so far (seeds 42–51; only full-game outcome files count):
 - **All-random baseline:** All four players used random setup and random play. All 10 games finished. Wins by seat 0, 1, 2, and 3: 2, 2, 2, and 4. In three games, TAG assigned a winner at its turn limit without anyone reaching the usual victory-point threshold.
 - **Research setup at seats 0 and 2, random setup at seats 1 and 3:** Everyone played randomly afterward. All 10 games finished. Wins by seat: 2, 1, 7, and 0. The research-setup seats won 9 of 10 games.
 - **Research setup at seats 1 and 3, random setup at seats 0 and 2:** Everyone played randomly afterward. All 10 games finished. Wins by seat: 1, 4, 0, and 5. The research-setup seats won 9 of 10 games.
-- **All-random setup, high-budget TAG MCTS play:** Two of 10 games have finished (seeds 42 and 43); seats 1 and 2 won one game each. The other eight games have no recorded outcomes yet.
-- **Research setup at seats 0 and 2, random setup at seats 1 and 3, high-budget TAG MCTS play for everyone:** Three of 10 games have finished (seeds 42–44). Seats 0, 1, and 2 won one game each, respectively; seats 0 and 2 used research setup. Research-setup seats won 2 of 3 games. The other seven games have no recorded outcomes yet.
+- **All-random setup, high-budget TAG MCTS play:** Six of 10 games have finished (seeds 42–47). Wins by seat: 3, 2, 1, and 0. The other four games have no recorded outcomes yet.
+- **Research setup at seats 0 and 2, random setup at seats 1 and 3, high-budget TAG MCTS play for everyone:** Eight of 10 games have finished (seeds 42–49). Wins by seat: 3, 2, 3, and 0. Research-setup seats won 6 of 8 games; random-setup seats won 2. The other two games have no recorded outcomes yet.
 
 Across the two complete mixed-setup conditions with random play, research-setup players won 18 of 20 games. Swapping which seats received research setup helps check for a seat-order advantage. This is promising evidence within these specific conditions, but it does not yet show that setup matters more than playing strategy: the two high-budget MCTS conditions are incomplete, and the same ten seeds are reused across conditions. Reusing seeds aids reproducibility but does not guarantee identical future dice sequences once games diverge.
 
@@ -24,7 +24,7 @@ The counts come from completed `metrics/out/catan-<configuration>-seed-<seed>.js
 
 ## Conclusion
 
-The completed random-play experiments suggest that the research placement algorithm can provide a meaningful advantage: players using it won 18 of 20 games across the two seat assignments. That result is encouraging, but the available evidence is not enough to determine how much of the advantage persists when all players use high-budget MCTS for the rest of the game. I ran out of time to finish those longer runs before the project deadline, so I cannot claim a definitive result for that comparison. The final version of this writeup will be at `python-agent/FinalProjectWriteup.md` in my repository: https://github.com/tyguyreeses/catan_player/blob/master/python-agent/FinalProjectWriteup.md.
+The completed random-play experiments suggest that the research placement algorithm can provide a meaningful advantage: players using it won 18 of 20 games across the two seat assignments. That result is encouraging. Research-setup players have also won 6 of the 8 completed mixed-setup games in which everyone played high-budget MCTS, but the available evidence is not enough to determine how much of the advantage persists under that stronger playing policy. I ran out of time to finish those longer runs before the project deadline, so I cannot claim a definitive result for that comparison. The final version of this writeup will be at `python-agent/FinalProjectWriteup.md` in my repository: https://github.com/tyguyreeses/catan_player/blob/master/python-agent/FinalProjectWriteup.md.
 
 ## Time Log
 
