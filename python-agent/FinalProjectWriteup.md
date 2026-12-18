@@ -25,3 +25,16 @@ The counts come from completed `metrics/out/catan-<configuration>-seed-<seed>.js
 ## Conclusion
 
 The completed random-play experiments suggest that the research placement algorithm can provide a meaningful advantage: players using it won 18 of 20 games across the two seat assignments. That result is encouraging, but the available evidence is not enough to determine how much of the advantage persists when all players use high-budget MCTS for the rest of the game. I ran out of time to finish those longer runs before the project deadline, so I cannot claim a definitive result for that comparison. The final version of this writeup will be at `python-agent/FinalProjectWriteup.md` in my repository: https://github.com/tyguyreeses/catan_player/blob/master/python-agent/FinalProjectWriteup.md.
+
+## Time Log
+
+11/28 - 2 hrs
+12/5 - 3 hrs
+12/6 - 1 hr
+12/14 - 2 hr
+12/16 - 3 hrs
+12/17 - 6 hrs
+
+Total: 17 hrs
+
+
