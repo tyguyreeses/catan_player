@@ -10,6 +10,17 @@ Below, I’ve outlined my findings:
 
 I am comparing four-seat games on the same ten input seeds (42–51) under five configurations. The setup policies control both settlement-and-road placements; playing policies control subsequent decisions. Seats are numbered 0–3, in placement order 0, 1, 2, 3, 3, 2, 1, 0. The research setup policy uses public-board TAG-backed multiplayer MCTS (version `setup-multiplayer-uct-v4`, 256 simulations per real placement), scoring completed eight-placement boards using pips, resource coverage, and road expansion prospects. The high-budget playing policy, where used, is TAG MCTS from `json/players/gameSpecific/Catan/Catan_HiBudget.json`. These are separate search agents: the research algorithm does not play the remainder of a game.
 
+## Code I wrote or substantially changed
+
+I built the research-specific components on top of the existing TAG Catan rules and MCTS implementation; the underlying game engine and built-in high-budget MCTS profile are not my original algorithms.
+
+- **Setup search and scoring (new):** [`python-agent/src/catan_agent/algorithms/setup.py`](https://github.com/tyguyreeses/catan_player/blob/master/python-agent/src/catan_agent/algorithms/setup.py) contains my public-board pip/resource/expansion features, weighted evaluator, rollout policy, and four-player setup MCTS. This is the main algorithm being evaluated.
+- **Experiment orchestration and visualization (new):** [`python-agent/src/catan_agent/`](https://github.com/tyguyreeses/catan_player/tree/master/python-agent/src/catan_agent) contains the mixed-policy runner (`research_run.py`), baseline policies (`controller.py`), and eight-placement board preview (`setup_preview.py`). These route each seat's setup and later-play decisions independently and record reproducible runs.
+- **TAG-backed search and experiment data (new):** [`src/main/java/games/catan/`](https://github.com/tyguyreeses/catan_player/tree/master/src/main/java/games/catan) includes `CatanSetupSearch.java` for disposable legal-action branches, `CatanSetupObservation.java` for public board/action data, and `CatanExperimentRecorder.java` for placements, diagnostics, and outcomes. The search uses TAG's rules rather than reimplementing Catan in Python.
+- **Substantial changes to the Python–Java interface:** [`src/main/java/core/PyTAG.java`](https://github.com/tyguyreeses/catan_player/blob/master/src/main/java/core/PyTAG.java) now exposes setup search, board snapshots, experiment recording, and per-seat TAG MCTS action selection. These changes made the research runs possible through PyTAG.
+- **Changes to setup-to-play timing:** [`src/main/java/games/catan/CatanForwardModel.java`](https://github.com/tyguyreeses/catan_player/blob/master/src/main/java/games/catan/CatanForwardModel.java) was modified to allow a checkpoint after all eight placements but before the first dice roll, then resume the same game. This lets me inspect the real setup without scoring future dice.
+- **Research-specific checks (new):** [`python-agent/tests/`](https://github.com/tyguyreeses/catan_player/tree/master/python-agent/tests) the [Java Catan tests](https://github.com/tyguyreeses/catan_player/tree/master/src/test/java/games/catan), and [`PyTAGCatanSupportTest.java`](https://github.com/tyguyreeses/catan_player/blob/master/src/test/java/core/PyTAGCatanSupportTest.java) cover scoring, policy routing, setup search, and experiment reporting.
+
 Completed results so far (seeds 42–51; only full-game outcome files count):
 
 | Setup policy (seats 0 / 1 / 2 / 3) | Playing policy (all seats) | Completed seeds | Wins (seats 0 / 1 / 2 / 3) | Research-setup wins |
@@ -17,18 +28,18 @@ Completed results so far (seeds 42–51; only full-game outcome files count):
 | random / random / random / random | random | 42–51 (10/10) | 2 / 2 / 2 / 4 | n/a |
 | research / random / research / random | random | 42–51 (10/10) | 2 / 1 / 7 / 0 | 9/10 |
 | random / research / random / research | random | 42–51 (10/10) | 1 / 4 / 0 / 5 | 9/10 |
-| random / random / random / random | high-budget TAG MCTS | 42–47 (6/10) | 3 / 2 / 1 / 0 | n/a |
-| research / random / research / random | high-budget TAG MCTS | 42–49 (8/10) | 3 / 2 / 3 / 0 | 6/8 |
+| random / random / random / random | high-budget TAG MCTS | 42–49 (8/10) | 4 / 3 / 1 / 0 | n/a |
+| research / random / research / random | high-budget TAG MCTS | 42–51 (10/10) | 4 / 2 / 4 / 0 | 8/10 |
 
-In three of the all-random-setup/all-random-play games, TAG assigned a winner at its turn limit without anyone reaching the usual victory-point threshold. The two high-budget conditions still have four and two games without recorded outcomes, respectively.
+In three of the all-random-setup/all-random-play games, TAG assigned a winner at its turn limit without anyone reaching the usual victory-point threshold. The all-random-setup/high-budget condition still has two games without recorded outcomes.
 
-Across the two complete mixed-setup conditions with random play, research-setup players won 18 of 20 games. Swapping which seats received research setup helps check for a seat-order advantage. This is promising evidence within these specific conditions, but it does not yet show that setup matters more than playing strategy: the two high-budget MCTS conditions are incomplete, and the same ten seeds are reused across conditions. Reusing seeds aids reproducibility but does not guarantee identical future dice sequences once games diverge.
+Across the two complete mixed-setup conditions with random play, research-setup players won 18 of 20 games. Swapping which seats received research setup helps check for a seat-order advantage. This is promising evidence within these specific conditions, but it does not yet show that setup matters more than playing strategy: the all-random-setup/high-budget comparison is incomplete, and the same ten seeds are reused across conditions. Reusing seeds aids reproducibility but does not guarantee identical future dice sequences once games diverge.
 
 The counts come from completed `metrics/out/catan-<configuration>-seed-<seed>.json` files, using `outcome.playerResults` to identify winners. The configuration names are `all-random-random-play`, `mixed-random-play`, `swapped-mixed-random-play`, `all-random-highbudget-play`, and `mixed-highbudget-play`. The `-setup.json` files contain pre-roll checkpoints, not game outcomes. This is a snapshot rather than an automatically updating report.
 
 ## Conclusion
 
-The completed random-play experiments suggest that the research placement algorithm can provide a meaningful advantage: players using it won 18 of 20 games across the two seat assignments. That result is encouraging. Research-setup players have also won 6 of the 8 completed mixed-setup games in which everyone played high-budget MCTS, but the available evidence is not enough to determine how much of the advantage persists under that stronger playing policy. I ran out of time to finish those longer runs before the project deadline, so I cannot claim a definitive result for that comparison. The final version of this writeup will be at `python-agent/FinalProjectWriteup.md` in my repository: https://github.com/tyguyreeses/catan_player/blob/master/python-agent/FinalProjectWriteup.md.
+The completed random-play experiments suggest that the research placement algorithm can provide a meaningful advantage: players using it won 18 of 20 games across the two seat assignments. That result is encouraging. Research-setup players also won 8 of 10 mixed-setup games in which everyone played high-budget MCTS, but the all-random-setup/high-budget comparison is not yet complete. I ran out of time to finish all of the longer runs before the project deadline, so I cannot claim a definitive result for that comparison. The final version of this writeup will be at `python-agent/FinalProjectWriteup.md` in my repository: https://github.com/tyguyreeses/catan_player/blob/master/python-agent/FinalProjectWriteup.md.
 
 ## Time Log
 
