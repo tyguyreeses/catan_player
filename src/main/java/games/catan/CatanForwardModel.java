@@ -144,6 +144,10 @@ public class CatanForwardModel extends StandardForwardModel {
             // Win condition
             if (gs.getGameScore(player) + gs.getVictoryPoints()[player] >= params.points_to_win) {
                 endGame(currentState);
+                // The generic endGame ranks by getGameScore(), which omits Catan's secret VP cards.
+                // A threshold victory belongs to the acting player, irrespective of the base-score ranking.
+                for (int p = 0; p < gs.getNPlayers(); p++)
+                    gs.setPlayerResult(p == player ? CoreConstants.GameResult.WIN_GAME : CoreConstants.GameResult.LOSE_GAME, p);
                 if (gs.getCoreGameParameters().verbose) {
                     System.out.println("Game over! winner = " + player);
                 }

@@ -7,6 +7,15 @@ import core.interfaces.IStateFeatureVector;
 import core.interfaces.ITreeActionSpace;
 import core.interfaces.IStateFeatureJSON;
 import games.GameType;
+import games.catan.CatanExperimentRecorder;
+import games.catan.CatanGameState;
+import games.catan.CatanSetupObservation;
+import games.catan.actions.setup.PlaceSettlementWithRoad;
+import games.catan.components.CatanTile;
+import org.json.simple.parser.JSONParser;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import games.diamant.DiamantFeatures;
 import games.loveletter.features.LLStateFeaturesReduced;
 import games.powergrid.PowerGridFeatures;
@@ -28,6 +37,7 @@ enum FeatureExtractors {
     /* Every game implementing the RL interfaces should be registered here, PyTAG uses this to reference the correct features extractors and action spaces
     * In case that an interface is not implemented they can be set to null*/
   //  ExplodingKittens( ExplodingKittensFeatures.class, null),
+    Catan(null, CatanSetupObservation.class),
     LoveLetter(LLStateFeaturesReduced.class, null),
     Stratego(StrategoFeatures.class, null),
     SushiGo(null, SGFeatures.class),
@@ -85,6 +95,9 @@ public class PyTAG {
 
     private Random seedRandom; // Random used for setting the seed for each episode
     private long lastSeed;
+    private CatanExperimentRecorder catanRecorder;
+    private Path catanReportPath;
+    private Object catanReportMetadata;
 
     public static String getSupportedGames(){
         /* returns the supported games with the corresponding feature extractors */
@@ -162,17 +175,18 @@ public class PyTAG {
 
     // Gets the action space size as an integer
     public int getActionSpace(){
-        return leaves.size();
+        return forwardModel instanceof ITreeActionSpace ? leaves.size() : availableActions.size();
     }
 
     // Gets the actions as an integer array
     public int[] getFixedActionSpace() {
-        return new int[this.leaves.size()];
-
+        return new int[getActionSpace()];
     }
 
     // Gets the action mask as a boolean array
     public int[] getActionMask() {
+        if (forwardModel != null && !(forwardModel instanceof ITreeActionSpace))
+            return IntStream.range(0, availableActions.size()).map(i -> 1).toArray();
         return leaves.stream()
                 .mapToInt(ActionTreeNode::getValue)
                 .toArray();
@@ -180,17 +194,32 @@ public class PyTAG {
 
     // gets the whole action tree as an array (tree can be reconstructed using the getTreeShape() function)
     public int[] getActionTree() {
+        if (!(forwardModel instanceof ITreeActionSpace))
+            throw new UnsupportedOperationException("Flat action spaces have no action tree");
         return root.getActionMask();
     }
 
     // gets the action tree shape as a list of arrays
     public List getTreeShape(){
+        if (!(forwardModel instanceof ITreeActionSpace))
+            throw new UnsupportedOperationException("Flat action spaces have no action tree");
         return this.root.getTreeShape();
     }
 
     // Plays an action given an actionID
     public void executeAction(int actionID) throws Exception {
-        if (forwardModel instanceof ITreeActionSpace) {
+        if (!(forwardModel instanceof ITreeActionSpace)) {
+            if (actionID < 0 || actionID >= availableActions.size())
+                throw new IndexOutOfBoundsException("Invalid action index: " + actionID);
+            AbstractAction action = availableActions.get(actionID);
+            Object phase = gameState.getGamePhase();
+            int owner = gameState.getCurrentPlayer();
+            forwardModel.next(gameState, action);
+            if (catanRecorder != null)
+                catanRecorder.afterAction((CatanGameState) gameState, action, phase, owner, lastSeed);
+        } else if (forwardModel instanceof ITreeActionSpace) {
+            if (actionID < 0 || actionID >= leaves.size())
+                throw new IndexOutOfBoundsException("Invalid action index: " + actionID);
             ActionTreeNode node = leaves.get(actionID);
             AbstractAction action = node.getAction();
             forwardModel.next(gameState, action);
@@ -202,12 +231,13 @@ public class PyTAG {
 
     public void reset(){
         // Reset game instance, run built-in agents until a python agent is required to make a decision
-        this.game.reset(players);
+        this.lastSeed = seedRandom.nextLong();
+        this.game.reset(players, lastSeed);
+        this.catanRecorder = catanReportPath == null ? null :
+                new CatanExperimentRecorder(catanReportPath, catanReportMetadata);
         this.tick = 0;
         this.game.setTurnPause(0);
         this.gameState = game.getGameState();
-        this.lastSeed = seedRandom.nextLong();
-        gameState.gameParameters.setRandomSeed(this.lastSeed);
         this.forwardModel = game.getForwardModel();
         this.availableActions = forwardModel.computeAvailableActions(gameState);
 
@@ -217,15 +247,17 @@ public class PyTAG {
         
 
         // get action tree for current player
-        if (this.root == null){
+        if (forwardModel instanceof ITreeActionSpace && this.root == null){
             this.root = ((ITreeActionSpace)this.forwardModel).initActionTree(this.gameState);
         }
         // update with initial actions
         // Compute the updated available actions and the action tree
         AbstractGameState observation = gameState.copy(gameState.getCurrentPlayer());
         this.availableActions = forwardModel.computeAvailableActions(observation);
-        this.root = ((ITreeActionSpace)this.forwardModel).updateActionTree(this.root, this.gameState);
-        this.leaves = root.getLeafNodes();
+        if (forwardModel instanceof ITreeActionSpace) {
+            this.root = ((ITreeActionSpace)this.forwardModel).updateActionTree(this.root, this.gameState);
+            this.leaves = root.getLeafNodes();
+        }
     }
 
 
@@ -310,15 +342,14 @@ public class PyTAG {
         // executes the seleted actions
         executeAction(actionId);
         if (isDone()){
-            // check if the game has just ended
-            // game is over
+            availableActions = List.of();
             return gameState.copy(gameState.getCurrentPlayer());
         }
 
         // update game until RL agent is required to make a decision - if game is over in the mean time returns isTerminal
         boolean isTerminal = nextDecision();
         if (isTerminal){
-            // game is over
+            availableActions = List.of();
             return gameState.copy(gameState.getCurrentPlayer());
         }
 
@@ -327,14 +358,45 @@ public class PyTAG {
 
         // Compute the updated available actions and the action tree
         this.availableActions = forwardModel.computeAvailableActions(observation);
-        this.root = ((ITreeActionSpace)this.forwardModel).updateActionTree(this.root, this.gameState);
-        this.leaves = root.getLeafNodes();
+        if (forwardModel instanceof ITreeActionSpace) {
+            this.root = ((ITreeActionSpace)this.forwardModel).updateActionTree(this.root, this.gameState);
+            this.leaves = root.getLeafNodes();
+        }
 
         return observation;
     }
 
     public int getTick(){
         return this.tick;
+    }
+
+    /** Configure one output file per episode before reset. JSON metadata names the seat and control policies. */
+    public void configureCatanExperiment(String outputPath, String metadataJson) throws Exception {
+        if (!(game.getGameState() instanceof CatanGameState)) throw new IllegalStateException("Not Catan");
+        catanReportPath = Path.of(outputPath);
+        catanReportMetadata = new JSONParser().parse(metadataJson);
+        if (!(catanReportMetadata instanceof Map)) throw new IllegalArgumentException("Metadata must be a JSON object");
+    }
+
+    /** Current flat setup choices, aligned exactly with getActionMask indices. */
+    public String getCatanSetupActionsJson() {
+        if (!(gameState instanceof CatanGameState state)) throw new IllegalStateException("Not Catan");
+        java.util.List<Map<String, Object>> choices = new java.util.ArrayList<>();
+        Map<Integer, Integer> vertices = CatanSetupObservation.vertexIds(state);
+        Map<Integer, Integer> edges = CatanSetupObservation.edgeIds(state);
+        for (int i = 0; i < availableActions.size(); i++) {
+            AbstractAction action = availableActions.get(i);
+            if (!(action instanceof PlaceSettlementWithRoad p)) continue;
+            CatanTile tile = state.getTile(p.hex);
+            Map<String, Object> choice = new LinkedHashMap<>();
+            choice.put("index", i);
+            choice.put("type", "PlaceSettlementWithRoad");
+            choice.put("playerId", p.player);
+            choice.put("settlementVertexId", vertices.get(tile.getVertexID(p.vertex)));
+            choice.put("roadEdgeId", edges.get(tile.getEdgeID(p.edge)));
+            choices.add(choice);
+        }
+        return org.json.simple.JSONValue.toJSONString(choices);
     }
 
     public long getSeed(){
