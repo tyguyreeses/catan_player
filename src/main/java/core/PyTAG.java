@@ -424,6 +424,26 @@ public class PyTAG {
         return catanSetupSearch.branch(handle, index);
     }
 
+    public void releaseCatanSetupSearchNode(int handle) {
+        if (catanSetupSearch == null) throw new IllegalStateException("No active setup search");
+        catanSetupSearch.release(handle);
+    }
+
+    /** Attach search diagnostics to the recorder's metadata, not to policy observations. */
+    @SuppressWarnings("unchecked")
+    public void recordCatanSetupSearchDiagnostics(String diagnosticsJson) throws Exception {
+        if (catanRecorder == null || !(catanReportMetadata instanceof Map<?, ?>))
+            throw new IllegalStateException("No active Catan experiment");
+        Object parsed = new JSONParser().parse(diagnosticsJson);
+        if (!(parsed instanceof Map<?, ?> data) || !(data.get("seat") instanceof Number seat)
+                || seat.intValue() < 0 || seat.intValue() >= 4)
+            throw new IllegalArgumentException("Expected seat-indexed search diagnostics");
+        Map<String, Object> metadata = (Map<String, Object>) catanReportMetadata;
+        Map<String, Object> diagnostics = (Map<String, Object>) metadata.computeIfAbsent(
+                "setupSearchDiagnostics", key -> new LinkedHashMap<String, Object>());
+        diagnostics.put(Integer.toString(seat.intValue()), parsed);
+    }
+
     public void closeCatanSetupSearch() {
         if (catanSetupSearch != null) catanSetupSearch.close();
         catanSetupSearch = null;

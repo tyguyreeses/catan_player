@@ -1,9 +1,9 @@
-"""Public-board opening features, editable setup scores, and TAG-backed branches.
-
-Scores estimate setup quality, not eventual game wins. No search algorithm is supplied.
-"""
+"""Public-board opening features, editable setup scores, and TAG-backed branches."""
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+import math
+import random
+import time
 from typing import Protocol
 
 PIPS = {2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1}
@@ -116,7 +116,13 @@ def extract_setup_features(observation: dict) -> dict:
     The board identifies owned roads but does not retain which of multiple adjacent roads was
     paired with a particular settlement in its original action; use roadEdgeIds for all roads.
     """
+    if observation.get("terminalSetup") is not True:
+        raise ValueError("Setup scoring requires a completed eight-placement board")
     board = observation["board"]
+    if any(sum(v["owner"] == player for v in board["vertices"]) != 2 for player in range(4)):
+        raise ValueError("Setup scoring requires exactly two settlements per seat")
+    if set(observation.get("firstSettlementVertexIds", {})) != {str(p) for p in range(4)}:
+        raise ValueError("Setup scoring requires all first-placement identities")
     roads = board["roads"]
     result = {}
     for player in range(4):
@@ -242,8 +248,187 @@ class SetupSimulator:
         handle = self.java_env.branchCatanSetupSearch(node["handle"], index)
         return json.loads(str(self.java_env.getCatanSetupSearchNodeJson(handle)))
 
+    def release(self, node: dict):
+        self.java_env.releaseCatanSetupSearchNode(node["handle"])
+
     def __exit__(self, *_):
         self.java_env.closeCatanSetupSearch()
+
+
+@dataclass
+class _TreeNode:
+    observation: dict
+    visits: int = 0
+    totals: list[float] = field(default_factory=lambda: [0.0] * 4)
+    children: dict = field(default_factory=dict)
+
+
+class MCTSFirstPlacementPolicy:
+    """Fresh four-seat, acting-seat UCT from the live first-placement board.
+
+    `simulator_factory` supplies a context-managed SetupSimulator; no search node is
+    ever played on the live board. Greedy rollouts are an approximation to strong,
+    self-interested placement, not a model of the real shared control policy.
+    """
+    VERSION = "setup-multiplayer-uct-v1"
+
+    def __init__(self, simulator_factory, seat: int, seed: int, simulations: int = 256,
+                 transitions: int = 12000, exploration: float = 1.4,
+                 rollout_model: str = "greedy", evaluator=None, retained_limit: int = 1800):
+        if (not 0 <= seat < 4 or simulations < 1 or transitions < 1
+                or not 2 <= retained_limit <= 2040):
+            raise ValueError("Invalid MCTS search budget or seat")
+        if not math.isfinite(exploration) or exploration < 0 or rollout_model not in ("greedy", "epsilon-greedy"):
+            raise ValueError("Invalid exploration or rollout model")
+        self.simulator_factory, self.seat, self.seed = simulator_factory, seat, seed
+        self.simulations, self.transitions = simulations, transitions
+        self.exploration, self.rollout_model = exploration, rollout_model
+        self.evaluator = evaluator if evaluator is not None else WeightedSetupEvaluator()
+        self.retained_limit = retained_limit
+        self.diagnostics = None
+        self.rng = random.Random(seed)
+
+    @staticmethod
+    def _key(choice):
+        return choice["settlementVertexId"], choice["roadEdgeId"]
+
+    def _rank(self, observation, choice):
+        f = extract_candidate_features(observation, choice)
+        actor = observation["playerId"]
+        owned = {v["id"] for v in observation["board"]["vertices"] if v["owner"] == actor}
+        existing = set()
+        for tile in observation["board"]["tiles"]:
+            if owned.intersection(tile["vertexIds"]):
+                resource = RESOURCES.get(tile["type"])
+                if resource:
+                    existing.add(resource)
+        new = set(f["resourcePips"]) - existing
+        road_end = next((v for v in f["roadEndpointVertexIds"] or []
+                         if v != choice["settlementVertexId"]), None)
+        open_road = any(v["id"] == road_end and v["owner"] == -1
+                        for v in observation["board"]["vertices"])
+        return f["totalPips"] + 1.5 * len(new) + 0.25 * open_road
+
+    def _rollout_choice(self, node):
+        choices = node["choices"]
+        if self.rollout_model == "epsilon-greedy" and self.rng.random() < 0.1:
+            return self.rng.choice(choices)["index"]
+        return min(choices, key=lambda c: (-self._rank(node, c), c["index"]))["index"]
+
+    def _fallback(self, root):
+        # Fallback must remain deterministic even with stochastic rollout exploration.
+        return min(root["choices"], key=lambda c: (-self._rank(root, c), c["index"]))["index"]
+
+    def _select(self, tree):
+        actor = tree.observation["playerId"]
+        return max(sorted(tree.children), key=lambda index: (
+            tree.children[index].totals[actor] / tree.children[index].visits / 100.0
+            + self.exploration * math.sqrt(math.log(max(tree.visits, 1)) /
+                                           tree.children[index].visits), -index))
+
+    def choose(self, observation: dict, choices: list[dict]) -> int:
+        started = time.monotonic()
+        used = completed = retained = 0
+        reason = None
+        with self.simulator_factory() as sim:
+            root = sim.root
+            if (root["terminalSetup"] or root["playerId"] != self.seat
+                    or str(self.seat) in root["firstSettlementVertexIds"]):
+                raise ValueError("MCTS root must be this seat's first setup decision")
+            if [(c["index"], self._key(c)) for c in root["choices"]] != [
+                    (c["index"], self._key(c)) for c in choices]:
+                raise ValueError("Live root actions differ from TAG search actions")
+            if not choices:
+                raise ValueError("No legal root setup actions")
+            tree = _TreeNode(root)
+            retained = 1
+            # A complete rollout can require up to eight transitions. Do not
+            # quietly drop legal root actions to fit a smaller resource budget.
+            remaining = 8 - len(root["firstSettlementVertexIds"])
+            if (self.simulations < len(choices) or self.transitions < len(choices) * remaining
+                    or self.retained_limit <= len(choices)):
+                reason = "insufficient-budget-for-all-root-actions"
+            else:
+                try:
+                    for _ in range(self.simulations):
+                        path = [tree]
+                        node = tree
+                        while not node.observation["terminalSetup"]:
+                            local = node.observation
+                            unexpanded = [c["index"] for c in local["choices"]
+                                          if c["index"] not in node.children]
+                            if unexpanded:
+                                # At the root cover all actions first; elsewhere favour
+                                # acting-seat provisional quality, preserving road alternatives.
+                                index = (min(unexpanded) if node is tree else
+                                         min((c for c in local["choices"] if c["index"] in unexpanded),
+                                             key=lambda c: (-self._rank(local, c), c["index"]))["index"])
+                                if used >= self.transitions or retained >= self.retained_limit:
+                                    reason = "transition-or-retained-node-limit"
+                                    break
+                                child = sim.branch(local, index)
+                                used += 1
+                                node = _TreeNode(child)
+                                path[-1].children[index] = node
+                                path.append(node)
+                                retained += 1
+                                break
+                            index = self._select(node)
+                            node = node.children[index]
+                            path.append(node)
+                        if reason:
+                            break
+                        temporary = []
+                        leaf = node.observation
+                        try:
+                            while not leaf["terminalSetup"]:
+                                if used >= self.transitions:
+                                    reason = "transition-limit-during-rollout"
+                                    break
+                                leaf = sim.branch(leaf, self._rollout_choice(leaf))
+                                temporary.append(leaf)
+                                used += 1
+                            if reason:
+                                break
+                            values = self.evaluator.evaluate_setup(extract_setup_features(leaf))
+                            if set(values) != set(range(4)):
+                                raise ValueError("Evaluator must return four seat utilities")
+                            for ancestor in path:
+                                ancestor.visits += 1
+                                for p in range(4):
+                                    ancestor.totals[p] += values[p]
+                            completed += 1
+                        finally:
+                            for temp in reversed(temporary):
+                                sim.release(temp)
+                except (RuntimeError, MemoryError) as exc:
+                    # TAG handle exhaustion and JVM errors are not evidence of a
+                    # successful search; preserve only a fully covered root.
+                    reason = "search-resource-error: " + str(exc)
+            covered = all(c["index"] in tree.children and tree.children[c["index"]].visits
+                          for c in choices)
+            if not covered:
+                reason = reason or "root-coverage-incomplete"
+                index = self._fallback(root)
+            else:
+                index = max((c["index"] for c in choices),
+                            key=lambda i: (tree.children[i].visits, -i))
+            self.diagnostics = {"version": self.VERSION, "seat": self.seat, "seed": self.seed,
+                                "simulationsRequested": self.simulations, "simulationsCompleted": completed,
+                                "transitionBudget": self.transitions, "transitionsUsed": used,
+                                "retainedNodeLimit": self.retained_limit, "retainedNodes": retained,
+                                "exploration": self.exploration, "rolloutModel": self.rollout_model,
+                                "opponentModel": "self-interested-greedy-public-setup",
+                                "rootActionCount": len(choices), "rootVisits": {
+                                    str(c["index"]): tree.children[c["index"]].visits if c["index"] in tree.children else 0
+                                    for c in choices}, "rootMeanUtilities": {
+                                    str(i): tree.children[i].totals[self.seat] / tree.children[i].visits
+                                    for i in tree.children if tree.children[i].visits},
+                                "fallbackReason": reason,
+                                "fallbackPolicy": "public-greedy-then-index" if not covered else None,
+                                "chosenIndex": index,
+                                "elapsedSeconds": time.monotonic() - started}
+            return index
 
 
 def diagnostic_features(java_env) -> list[dict]:

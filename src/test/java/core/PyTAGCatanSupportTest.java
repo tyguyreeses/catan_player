@@ -79,12 +79,29 @@ public class PyTAGCatanSupportTest {
         }
         assertEquals(Boolean.TRUE, current.get("terminalSetup"));
         assertEquals(4, ((JSONObject) current.get("firstSettlementVertexIds")).size());
+        JSONArray settlements = (JSONArray) ((JSONObject) current.get("board")).get("vertices");
+        for (int p = 0; p < 4; p++) {
+            final int owner = p;
+            assertEquals(2, settlements.stream().filter(v -> ((Number) ((JSONObject) v).get("owner")).intValue() == owner).count());
+        }
+        assertFalse(current.containsKey("dice"));
+        assertFalse(current.containsKey("devCards"));
         assertTrue(((JSONArray) current.get("choices")).isEmpty());
         assertEquals(before, env.getObservationJson());
+        env.releaseCatanSetupSearchNode(siblingHandle);
+        assertThrows(IllegalArgumentException.class, () -> env.getCatanSetupSearchNodeJson(siblingHandle));
+        assertEquals(root, new JSONParser().parse(env.getCatanSetupSearchNodeJson(0)));
+        assertThrows(IllegalArgumentException.class, () -> env.releaseCatanSetupSearchNode(0));
         env.closeCatanSetupSearch();
         assertThrows(IllegalStateException.class, () -> env.getCatanSetupSearchNodeJson(0));
         env.step(0);
         assertThrows(IllegalStateException.class, () -> env.getCatanSetupSearchNodeJson(childHandle));
+        JSONObject fresh = (JSONObject) new JSONParser().parse(env.startCatanSetupSearch());
+        assertEquals(1L, fresh.get("playerId"));
+        assertEquals(1, ((JSONObject) fresh.get("firstSettlementVertexIds")).size());
+        assertEquals(((JSONObject) ((JSONArray) root.get("choices")).get(0)).get("settlementVertexId"),
+                ((JSONObject) fresh.get("firstSettlementVertexIds")).get("0"));
+        env.closeCatanSetupSearch();
     }
 
     @Test

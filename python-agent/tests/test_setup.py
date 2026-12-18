@@ -3,8 +3,22 @@ from catan_agent.algorithms import setup
 
 from catan_agent.algorithms.setup import (
     extract_candidate_features, extract_setup_features, UnconfiguredEvaluator,
-    SetupSimulator, diagnostic_features, WeightedSetupEvaluator,
+    SetupSimulator, diagnostic_features, WeightedSetupEvaluator, MCTSFirstPlacementPolicy,
 )
+
+
+def completed_board():
+    data = board()
+    data["vertices"][2]["owner"] = 0
+    data["roads"][1]["owner"] = 0
+    for p in range(1, 4):
+        for j in range(2):
+            v = 10 + (p - 1) * 2 + j
+            data["vertices"].extend([{"id": v, "owner": p, "port": None},
+                                     {"id": v + 10, "owner": -1, "port": None}])
+            data["roads"].append({"id": v + 20, "owner": p, "endpointVertexIds": [v, v + 10]})
+    return {"board": data, "terminalSetup": True,
+            "firstSettlementVertexIds": {"0": 1, "1": 10, "2": 12, "3": 14}}
 
 
 def board():
@@ -38,10 +52,7 @@ class SetupFeaturesTest(unittest.TestCase):
             extract_candidate_features(data, {"settlementVertexId": 1, "roadEdgeId": 99})
 
     def test_setup_aggregates_per_settlement_and_keeps_owned_roads(self):
-        data = board()
-        next(v for v in data["vertices"] if v["id"] == 4)["owner"] = 0
-        data["roads"][1]["owner"] = 0
-        result = extract_setup_features({"board": data})[0]
+        result = extract_setup_features(completed_board())[0]
         self.assertEqual(result["resourceCounts"], {"GRAIN": 1, "LUMBER": 2})
         self.assertEqual(result["totalPips"], 9)
         self.assertEqual(result["roadEdgeIds"], [7, 8])
@@ -107,10 +118,16 @@ class SetupFeaturesTest(unittest.TestCase):
         self.assertEqual(scorer.position_scores(features)[0], 40 + 10 + 1)
 
     def test_first_placement_identity_is_used_at_leaf(self):
-        data = {"board": board(), "firstSettlementVertexIds": {"0": 1}}
+        data = completed_board()
         features = extract_setup_features(data)
         self.assertEqual(features[0]["firstSettlementPips"], 7)
-        self.assertIsNone(features[1]["firstSettlementPips"])
+        data["terminalSetup"] = False
+        with self.assertRaises(ValueError):
+            extract_setup_features(data)
+        data["terminalSetup"] = True
+        data["board"]["vertices"][0]["owner"] = -1
+        with self.assertRaises(ValueError):
+            extract_setup_features(data)
 
     def test_unconfigured_evaluator_fails_loudly(self):
         with self.assertRaises(NotImplementedError):

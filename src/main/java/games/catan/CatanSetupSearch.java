@@ -92,6 +92,13 @@ public final class CatanSetupSearch {
         return id;
     }
 
+    /** Release a temporary rollout branch; retained tree ancestors must not be released. */
+    public void release(int handle) {
+        if (handle == 0 || nodes.remove(handle) == null)
+            throw new IllegalArgumentException("Unknown or root setup node " + handle);
+        firstVertices.remove(handle);
+    }
+
     private CatanGameState node(int handle) {
         CatanGameState state = nodes.get(handle);
         if (state == null) throw new IllegalArgumentException("Unknown or closed setup node " + handle);

@@ -57,20 +57,31 @@ def choose_action(pid, state, choices, action_names, placements, policies, contr
 
 
 def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max_decisions: int = 10000,
-        diagnose_setup: bool = False):
+        diagnose_setup: bool = False, mcts_simulations: int = 256, mcts_transitions: int = 12000,
+        mcts_exploration: float = 1.4, mcts_rollout: str = "greedy"):
     from pytag.pyTAG import MultiAgentPyTAG
-    if len(policy_names) != 4 or any(name not in ("random", "production") for name in policy_names):
-        raise ValueError("Supply exactly four policies: random or production")
+    if len(policy_names) != 4 or any(name not in ("random", "production", "mcts") for name in policy_names):
+        raise ValueError("Supply exactly four policies: random, production or mcts")
     if output.exists():
         raise FileExistsError(output)
     env = MultiAgentPyTAG(["python"] * 4, game_id="Catan", seed=seed, obs_type="json")
     try:
         metadata = {"inputSeed": seed,
-                    "seatPolicies": {str(i): {"name": name, "seed": seed + 100 + i if name == "random" else None}
+                    "seatPolicies": {str(i): {"name": name, "seed": seed + 100 + i if name in ("random", "mcts") else None}
                                      for i, name in enumerate(policy_names)},
                     "controlPolicy": "seeded-build-biased-v1", "controlSeed": control_seed}
+        if "mcts" in policy_names:
+            metadata["searchOpponentModel"] = "self-interested-greedy-public-setup"
+            metadata["realControlPolicy"] = "seeded-build-biased-v1"
+            metadata["setupSearchConfig"] = {"version": "setup-multiplayer-uct-v1",
+                "simulations": mcts_simulations, "transitions": mcts_transitions,
+                "exploration": mcts_exploration, "rolloutModel": mcts_rollout}
         env._java_env.configureCatanExperiment(str(output), json.dumps(metadata))
-        policies = [SeededRandom(seed + 100 + i) if name == "random" else BestProduction()
+        from catan_agent.algorithms.setup import MCTSFirstPlacementPolicy, SetupSimulator
+        policies = [SeededRandom(seed + 100 + i) if name == "random" else
+                    MCTSFirstPlacementPolicy(lambda: SetupSimulator(env._java_env), i, seed + 100 + i,
+                        mcts_simulations, mcts_transitions, mcts_exploration, mcts_rollout)
+                    if name == "mcts" else BestProduction()
                     for i, name in enumerate(policy_names)]
         control = Control(control_seed)
         placements = [0] * 4
@@ -91,6 +102,14 @@ def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max
                 print(json.dumps({"seat": pid, "setupFeatures": diagnostic_features(env._java_env)}), file=sys.stderr)
             index = choose_action(pid, state, choices, names, placements, policies, control)
             validate_index(index, mask)
+            if state["phase"] == "Setup" and placements[pid] == 0 and policy_names[pid] == "mcts":
+                # Search indices belong to the root, never to hypothetical children.
+                live = json.loads(str(env._java_env.getCatanSetupActionsJson()))
+                def identity(c):
+                    return c["settlementVertexId"], c["roadEdgeId"]
+                if [identity(c) for c in choices] != [identity(c) for c in live] or identity(choices[index]) != identity(live[index]):
+                    raise RuntimeError("Stale MCTS root action")
+                env._java_env.recordCatanSetupSearchDiagnostics(json.dumps(policies[pid].diagnostics))
             if state["phase"] == "Setup":
                 placements[pid] += 1
             obs, _, done, _ = env.step(index)
@@ -123,13 +142,19 @@ def main():
     parser.add_argument("--policies", nargs=4, default=["production", "random", "random", "random"])
     parser.add_argument("--diagnose-setup", action="store_true", help="Print unscored features at each first decision during a game")
     parser.add_argument("--features-only", action="store_true", help="Print unscored root choices without playing a game")
+    parser.add_argument("--mcts-simulations", type=int, default=256)
+    parser.add_argument("--mcts-transitions", type=int, default=12000)
+    parser.add_argument("--mcts-exploration", type=float, default=1.4)
+    parser.add_argument("--mcts-rollout", choices=("greedy", "epsilon-greedy"), default="greedy")
     args = parser.parse_args()
     if args.features_only:
         print(json.dumps(list_setup_features(args.seed), indent=2))
         return
     if args.output is None:
         parser.error("--output is required unless --features-only is set")
-    record = run(args.output, args.seed, args.policies, args.control_seed, diagnose_setup=args.diagnose_setup)
+    record = run(args.output, args.seed, args.policies, args.control_seed, diagnose_setup=args.diagnose_setup,
+                 mcts_simulations=args.mcts_simulations, mcts_transitions=args.mcts_transitions,
+                 mcts_exploration=args.mcts_exploration, mcts_rollout=args.mcts_rollout)
     print(json.dumps(record["outcome"], indent=2))
 
 
