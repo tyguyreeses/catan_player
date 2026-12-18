@@ -1,0 +1,36 @@
+Game: Catan, Players: 4, Mode: FIXED, TotalGames: 1, GamesPerMatchup: 1
+01_random got 0.00 points. 01_random won 0.0% of the 1 games of the tournament. 01_random won 0.0% of the 1 games it played during the tournament.
+01_random got a mean score of 2.00.
+01_random won 0.0% of the 1 games against 02_random.
+01_random won 0.0% of the 1 games against 03_random.
+01_random won 0.0% of the 1 games against 04_mcts.
+
+02_random got 0.00 points. 02_random won 0.0% of the 1 games of the tournament. 02_random won 0.0% of the 1 games it played during the tournament.
+02_random got a mean score of 3.00.
+02_random won 0.0% of the 1 games against 01_random.
+02_random won 0.0% of the 1 games against 03_random.
+02_random won 0.0% of the 1 games against 04_mcts.
+
+03_random got 0.00 points. 03_random won 0.0% of the 1 games of the tournament. 03_random won 0.0% of the 1 games it played during the tournament.
+03_random got a mean score of 2.00.
+03_random won 0.0% of the 1 games against 01_random.
+03_random won 0.0% of the 1 games against 02_random.
+03_random won 0.0% of the 1 games against 04_mcts.
+
+04_mcts got 1.00 points. 04_mcts won 100.0% of the 1 games of the tournament. 04_mcts won 100.0% of the 1 games it played during the tournament.
+04_mcts got a mean score of 10.00.
+04_mcts won 100.0% of the 1 games against 01_random.
+04_mcts won 100.0% of the 1 games against 02_random.
+04_mcts won 100.0% of the 1 games against 03_random.
+
+---- Ranking ---- (SE is the standard error on the mean calculated using a Normal approximation) 
+Confidence intervals use no distribution (too few observations) (N = 1 games).
+Agent		Win rate	SE	95% CI		99% CI		Ordinal	SE	95% CI		99% CI
+04_mcts		1.00		0.00	[NaN, NaN]	[NaN, NaN]	1.00	0.00	[NaN, NaN]	[NaN, NaN]
+01_random	0.00		0.00	[NaN, NaN]	[NaN, NaN]	3.00	0.00	[NaN, NaN]	[NaN, NaN]
+02_random	0.00		0.00	[NaN, NaN]	[NaN, NaN]	2.00	0.00	[NaN, NaN]	[NaN, NaN]
+03_random	0.00		0.00	[NaN, NaN]	[NaN, NaN]	3.00	0.00	[NaN, NaN]	[NaN, NaN]
+
+
+---- Alpha Rank ----  
+

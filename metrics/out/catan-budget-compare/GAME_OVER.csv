@@ -1,0 +1,11 @@
+GameSeed,GameName,Round,Event,Tick,Turn,PlayerCount,GameID,FinalScore(PlayerName-0),FinalScore(Player-1),FinalScore(Player-0),FinalScore(Player-3),FinalScore(Player-2),FinalScore(PlayerName-1),FinalScore(PlayerName-2),FinalScore(PlayerName-3),OrdinalPosition(Player-1 rank),OrdinalPosition(PlayerName-0),OrdinalPosition(Player-1),OrdinalPosition(Player-0),OrdinalPosition(Player-0 rank),OrdinalPosition(Player-3),OrdinalPosition(Player-3 rank),OrdinalPosition(Player-2),OrdinalPosition(PlayerName-1),OrdinalPosition(Player-2 rank),OrdinalPosition(PlayerName-2),OrdinalPosition(PlayerName-3),PlayerType(PlayerType-1),PlayerType(PlayerType-0),PlayerType(PlayerType-3),PlayerType(PlayerType-2),Winner(PlayerIdx)
+-1170105035,Catan,29,GAME_OVER,571,1,4,2,low2,10.0,4.0,6.0,6.0,high1,low1,high2,1,low2,1,4,4,2,2,2,high1,2,low1,high2,high1,low2,high2,low1,1
+234785527,Catan,20,GAME_OVER,377,0,4,3,high1,4.0,10.0,4.0,5.0,high2,low2,low1,3,high1,3,1,1,3,3,2,high2,2,low2,low1,high2,high1,low1,low2,0
+-1360544799,Catan,22,GAME_OVER,424,1,4,4,high2,10.0,8.0,4.0,2.0,high1,low1,low2,1,high2,1,2,2,3,3,4,high1,4,low1,low2,high1,high2,low2,low1,1
+205897768,Catan,37,GAME_OVER,743,3,4,5,low2,6.0,4.0,9.0,5.0,high2,low1,high1,2,low2,2,4,4,1,1,3,high2,3,low1,high1,high2,low2,high1,low1,3
+1325939940,Catan,22,GAME_OVER,438,0,4,6,high2,5.0,10.0,4.0,7.0,low2,high1,low1,3,high2,3,1,1,4,4,2,low2,2,high1,low1,low2,high2,low1,high1,0
+-248792245,Catan,34,GAME_OVER,746,3,4,7,low1,9.0,6.0,10.0,9.0,high1,high2,low2,2,low1,2,4,4,1,1,2,high1,2,high2,low2,high1,low1,low2,high2,3
+1190043011,Catan,26,GAME_OVER,530,1,4,8,low1,10.0,4.0,9.0,4.0,high1,low2,high2,1,low1,1,3,3,2,2,3,high1,3,low2,high2,high1,low1,high2,low2,1
+-1255373459,Catan,20,GAME_OVER,373,0,4,9,high1,5.0,10.0,3.0,2.0,high2,low2,low1,2,high1,2,1,1,3,3,4,high2,4,low2,low1,high2,high1,low1,low2,0
+-1436456258,Catan,22,GAME_OVER,464,3,4,10,low1,6.0,6.0,10.0,6.0,high1,low2,high2,2,low1,2,2,2,1,1,2,high1,2,low2,high2,high1,low1,high2,low2,3
+392236186,Catan,18,GAME_OVER,339,3,4,11,low1,5.0,4.0,10.0,2.0,low2,high1,high2,2,low1,2,3,3,1,1,4,low2,4,high1,high2,low2,low1,high2,high1,3

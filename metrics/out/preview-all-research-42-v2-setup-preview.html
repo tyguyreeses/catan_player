@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Catan setup preview</title>
+<style>body{background:#1b2026;color:white;font:16px system-ui;text-align:center;margin:1em}
+img{max-width:95vw;max-height:75vh;background:white;object-fit:contain}
+button{font:inherit;margin:.5em;padding:.4em 1em}</style></head>
+<body><h1>Catan setup — TAG board</h1><p id="label"></p><img id="board" alt="TAG Catan board">
+<div><button id="previous">Previous</button><button id="replay">Replay</button>
+<button id="next">Next</button></div>
+<p>Snake order: 0 → 1 → 2 → 3 → 3 → 2 → 1 → 0.
+The last image is the complete board <strong>before the first dice roll</strong>.
+Playback holds on that image; it does not advance the game.</p>
+<script>const frames=[{"src": "preview-all-research-42-v2-setup-frames/01-seat-0.png", "label": "Placement 1/8 \u2014 seat 0 (research; settlement 39, road 30)"}, {"src": "preview-all-research-42-v2-setup-frames/02-seat-1.png", "label": "Placement 2/8 \u2014 seat 1 (research; settlement 56, road 40)"}, {"src": "preview-all-research-42-v2-setup-frames/03-seat-2.png", "label": "Placement 3/8 \u2014 seat 2 (research; settlement 38, road 34)"}, {"src": "preview-all-research-42-v2-setup-frames/04-seat-3.png", "label": "Placement 4/8 \u2014 seat 3 (research; settlement 25, road 13)"}, {"src": "preview-all-research-42-v2-setup-frames/05-seat-3.png", "label": "Placement 5/8 \u2014 seat 3 (research; settlement 23, road 10)"}, {"src": "preview-all-research-42-v2-setup-frames/06-seat-2.png", "label": "Placement 6/8 \u2014 seat 2 (research; settlement 54, road 38)"}, {"src": "preview-all-research-42-v2-setup-frames/07-seat-1.png", "label": "Placement 7/8 \u2014 seat 1 (research; settlement 70, road 54)"}, {"src": "preview-all-research-42-v2-setup-frames/08-seat-0.png", "label": "Placement 8/8 \u2014 seat 0 (research; settlement 36, road 32)"}];const delay=1500;let i=0,timer=null;
+function show(n){i=Math.max(0,Math.min(frames.length-1,n));
+ document.getElementById('board').src=frames[i].src;
+ document.getElementById('label').textContent=frames[i].label;}
+function stop(){if(timer!==null)clearTimeout(timer);timer=null;}
+function advance(){if(i<frames.length-1){show(i+1);timer=setTimeout(advance,delay);}else stop();}
+function replay(){stop();show(0);timer=setTimeout(advance,delay);}
+document.getElementById('previous').onclick=()=>{stop();show(i-1);};
+document.getElementById('next').onclick=()=>{stop();show(i+1);};
+document.getElementById('replay').onclick=replay;replay();</script></body></html>

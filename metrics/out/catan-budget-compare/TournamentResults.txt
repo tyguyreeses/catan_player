@@ -1,0 +1,36 @@
+Game: Catan, Players: 4, Mode: RANDOM, TotalGames: 10, GamesPerMatchup: 10
+high1 got 6.00 points. high1 won 60.0% of the 10 games of the tournament. high1 won 60.0% of the 10 games it played during the tournament.
+high1 got a mean score of 8.30.
+high1 won 60.0% of the 10 games against high2.
+high1 won 60.0% of the 10 games against low1.
+high1 won 60.0% of the 10 games against low2.
+
+high2 got 3.00 points. high2 won 30.0% of the 10 games of the tournament. high2 won 30.0% of the 10 games it played during the tournament.
+high2 got a mean score of 7.70.
+high2 won 30.0% of the 10 games against high1.
+high2 won 30.0% of the 10 games against low1.
+high2 won 30.0% of the 10 games against low2.
+
+low1 got 0.00 points. low1 won 0.0% of the 10 games of the tournament. low1 won 0.0% of the 10 games it played during the tournament.
+low1 got a mean score of 4.40.
+low1 won 0.0% of the 10 games against high1.
+low1 won 0.0% of the 10 games against high2.
+low1 won 0.0% of the 10 games against low2.
+
+low2 got 1.00 points. low2 won 10.0% of the 10 games of the tournament. low2 won 10.0% of the 10 games it played during the tournament.
+low2 got a mean score of 4.90.
+low2 won 10.0% of the 10 games against high1.
+low2 won 10.0% of the 10 games against high2.
+low2 won 10.0% of the 10 games against low1.
+
+---- Ranking ---- (SE is the standard error on the mean calculated using a Normal approximation) 
+Confidence intervals use the t-distribution with 9 degrees of freedom (N = 10 games).
+Agent	Win rate	SE	95% CI		99% CI		Ordinal	SE	95% CI		99% CI
+high1	0.60		0.15	[0.25, 0.95]	[0.10, 1.10]	1.60	0.29	[0.94, 2.26]	[0.66, 2.54]
+high2	0.30		0.14	[-0.03, 0.63]	[-0.17, 0.77]	1.80	0.19	[1.37, 2.23]	[1.18, 2.42]
+low2	0.10		0.09	[-0.11, 0.31]	[-0.21, 0.41]	2.80	0.31	[2.10, 3.50]	[1.79, 3.81]
+low1	0.00		0.00	[0.00, 0.00]	[0.00, 0.00]	3.10	0.22	[2.60, 3.60]	[2.38, 3.82]
+
+
+---- Alpha Rank ----  
+
