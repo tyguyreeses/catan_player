@@ -49,7 +49,8 @@ The completed random-play experiments suggest that the research placement algori
 12/14 - 2 hr
 12/16 - 3 hrs
 12/17 - 6 hrs
+12/18 - 30 minutes
 
-Total: 17 hrs
+Total: 17.5 hrs
 
 
