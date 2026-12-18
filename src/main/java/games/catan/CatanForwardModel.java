@@ -34,6 +34,26 @@ import static games.catan.stats.CatanMetrics.CatanEvent.SevenOut;
 
 @SuppressWarnings("OptionalGetWithoutIsPresent")
 public class CatanForwardModel extends StandardForwardModel {
+    // Opt-in live-game checkpoint. Disposable setup-search copies are never the armed state.
+    private CatanGameState checkpointState;
+    private boolean firstRollPending;
+
+    public void armBeforeFirstRoll(CatanGameState state) {
+        if (state.getGamePhase() != Setup) throw new IllegalStateException("Setup already ended");
+        checkpointState = state;
+        firstRollPending = false;
+    }
+
+    public boolean isBeforeFirstRoll(CatanGameState state) {
+        return state == checkpointState && firstRollPending;
+    }
+
+    public void resumeFirstRoll(CatanGameState state) {
+        if (!isBeforeFirstRoll(state)) throw new IllegalStateException("No pending Catan first roll");
+        firstRollPending = false;
+        checkpointState = null;
+        rollDiceAndAllocateResources(state, (CatanParameters) state.getGameParameters());
+    }
 
     @Override
     protected void _setup(AbstractGameState firstState) {
@@ -130,7 +150,8 @@ public class CatanForwardModel extends StandardForwardModel {
 
                     endRound(gs, 0);
                     gs.setGamePhase(Main);
-                    rollDiceAndAllocateResources(gs, params);
+                    if (gs == checkpointState) firstRollPending = true;
+                    else rollDiceAndAllocateResources(gs, params);
                 } else {
                     int nextPlayer = gs.getCurrentPlayer()-1;
                     if (nextPlayer < 0) nextPlayer = 0;

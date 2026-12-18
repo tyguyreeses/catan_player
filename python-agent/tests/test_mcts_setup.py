@@ -32,7 +32,12 @@ class ScriptedSimulator:
                    (1, 1, 0): {0: 0, 1: 10, 2: 0, 3: 0},
                    (1, 1, 1): {0: 0, 1: 10, 2: 0, 3: 1}}
         return {"handle": handle, "playerId": actor, "terminalSetup": terminal,
-                "firstSettlementVertexIds": {"0": 99}, "path": path,
+                "firstSettlementVertexIds": {"0": 99}, "board": {
+                    "vertices": [{"id": 99, "owner": 0, "port": None},
+                                 {"id": 1, "owner": -1, "port": None},
+                                 {"id": 2, "owner": -1, "port": None}],
+                    "tiles": [], "roads": [{"id": 10, "owner": -1, "endpointVertexIds": [1, 99]},
+                                          {"id": 11, "owner": -1, "endpointVertexIds": [2, 99]}]}, "path": path,
                 "leaf": rewards.get(path), "choices": [] if terminal else [choice(0), choice(1)]}
 
     def __enter__(self):
@@ -81,6 +86,16 @@ class MCTSTest(unittest.TestCase):
         self.assertTrue(sim.closed)
         self.assertTrue(sim.released)  # rollout handles were freed, retained tree handles were not
 
+    def test_equal_root_visits_use_completed_utility_not_action_list_order(self):
+        sim = ScriptedSimulator()
+        policy = self.policy(sim, simulations=2, transitions=14)
+        with patch("catan_agent.algorithms.setup.extract_setup_features",
+                   side_effect=lambda n: {"leaf": n["leaf"]}):
+            self.assertEqual(policy.choose({}, sim.root["choices"]), 1)
+        self.assertEqual(policy.diagnostics["rootVisits"], {"0": 1, "1": 1})
+        self.assertGreater(policy.diagnostics["rootMeanUtilities"]["1"],
+                           policy.diagnostics["rootMeanUtilities"]["0"])
+
     def test_insufficient_budget_falls_back_legally_without_search(self):
         sim = ScriptedSimulator()
         policy = self.policy(sim, simulations=1, transitions=1)
@@ -100,7 +115,7 @@ class MCTSTest(unittest.TestCase):
         with patch.object(policy, "_rank", side_effect=lambda _, c: c["score"]):
             for _ in range(10):
                 self.assertEqual(policy.choose({}, actions), 1)
-        self.assertEqual(policy.diagnostics["fallbackPolicy"], "public-greedy-then-index")
+        self.assertEqual(policy.diagnostics["fallbackPolicy"], "highest-legal-pips-then-public-fit")
 
     def test_temporary_rollout_handles_release_on_scoring_error(self):
         sim = ScriptedSimulator()
@@ -129,6 +144,17 @@ class MCTSTest(unittest.TestCase):
         policy = self.policy(sim, simulations=2, transitions=20)
         with self.assertRaises(ValueError):
             policy.choose({}, sim.root["choices"])
+
+    def test_second_placement_root_uses_remaining_placements_not_first_seat_count(self):
+        sim = ScriptedSimulator()
+        sim.root["board"]["vertices"].extend({"id": 100 + p, "owner": p} for p in range(1, 4))
+        sim.root["firstSettlementVertexIds"].update({"1": 101, "2": 102, "3": 103})
+        policy = self.policy(sim, simulations=2, transitions=9)
+        with patch("catan_agent.algorithms.setup.extract_setup_features",
+                   side_effect=lambda n: {"leaf": n["leaf"]}):
+            policy.choose({}, sim.root["choices"])
+        self.assertEqual(policy.diagnostics["simulationsCompleted"], 2)
+        self.assertIsNone(policy.diagnostics["fallbackReason"])
 
     def test_fixed_seed_repeats_search(self):
         results = []

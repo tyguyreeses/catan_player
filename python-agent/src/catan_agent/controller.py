@@ -58,7 +58,7 @@ def choose_action(pid, state, choices, action_names, placements, policies, contr
 
 def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max_decisions: int = 10000,
         diagnose_setup: bool = False, mcts_simulations: int = 256, mcts_transitions: int = 12000,
-        mcts_exploration: float = 1.4, mcts_rollout: str = "greedy"):
+        mcts_exploration: float = 0.25, mcts_rollout: str = "greedy"):
     from pytag.pyTAG import MultiAgentPyTAG
     if len(policy_names) != 4 or any(name not in ("random", "production", "mcts") for name in policy_names):
         raise ValueError("Supply exactly four policies: random, production or mcts")
@@ -73,7 +73,7 @@ def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max
         if "mcts" in policy_names:
             metadata["searchOpponentModel"] = "self-interested-greedy-public-setup"
             metadata["realControlPolicy"] = "seeded-build-biased-v1"
-            metadata["setupSearchConfig"] = {"version": "setup-multiplayer-uct-v1",
+            metadata["setupSearchConfig"] = {"version": "setup-multiplayer-uct-v4",
                 "simulations": mcts_simulations, "transitions": mcts_transitions,
                 "exploration": mcts_exploration, "rolloutModel": mcts_rollout}
         env._java_env.configureCatanExperiment(str(output), json.dumps(metadata))
@@ -144,7 +144,7 @@ def main():
     parser.add_argument("--features-only", action="store_true", help="Print unscored root choices without playing a game")
     parser.add_argument("--mcts-simulations", type=int, default=256)
     parser.add_argument("--mcts-transitions", type=int, default=12000)
-    parser.add_argument("--mcts-exploration", type=float, default=1.4)
+    parser.add_argument("--mcts-exploration", type=float, default=0.25)
     parser.add_argument("--mcts-rollout", choices=("greedy", "epsilon-greedy"), default="greedy")
     args = parser.parse_args()
     if args.features_only:

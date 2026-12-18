@@ -5,6 +5,10 @@ import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
 import org.json.simple.parser.JSONParser;
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TemporaryFolder;
+import java.nio.file.Path;
+import javax.imageio.ImageIO;
 import players.python.PythonAgent;
 
 import java.util.List;
@@ -12,6 +16,7 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class PyTAGCatanSupportTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
     private PyTAG env(long seed) throws Exception {
         return new PyTAG(GameType.Catan, null,
                 List.of(new PythonAgent(), new PythonAgent(), new PythonAgent(), new PythonAgent()), seed, true);
@@ -117,6 +122,70 @@ public class PyTAGCatanSupportTest {
             control.step(0);
         }
         assertEquals(control.getObservationJson(), searched.getObservationJson());
+    }
+
+    @Test
+    public void builtInMctsReturnsCurrentlyLegalSetupAndPlayingActions() throws Exception {
+        String profile = "json/players/gameSpecific/Catan/Catan_HiBudget.json";
+        PyTAG env = env(951);
+        env.configureCatanMCTS(0, "setup", profile, 12);
+        for (int seat = 0; seat < 4; seat++) env.configureCatanMCTS(seat, "play", profile, 30 + seat);
+        env.reset();
+        int setupIndex = env.chooseCatanMCTSAction(0, "setup");
+        assertTrue(setupIndex >= 0 && setupIndex < env.getActions().size());
+        env.step(setupIndex);
+        for (int i = 1; i < 8; i++) env.step(0);
+        int player = env.getPlayerID();
+        int playIndex = env.chooseCatanMCTSAction(player, "play");
+        assertTrue(playIndex >= 0 && playIndex < env.getActions().size());
+        assertThrows(IllegalArgumentException.class, () -> env.chooseCatanMCTSAction(player, "setup"));
+    }
+
+    @Test
+    public void secondPlacementSearchPreservesRealFirstSettlementIds() throws Exception {
+        PyTAG env = env(314);
+        env.reset();
+        for (int i = 0; i < 5; i++) env.step(0); // seat 3 has already placed twice
+        JSONObject root = (JSONObject) new JSONParser().parse(env.startCatanSetupSearch());
+        assertEquals(2L, root.get("playerId"));
+        assertEquals(4, ((JSONObject) root.get("firstSettlementVertexIds")).size());
+        for (int i = 0; i < 3; i++) {
+            int child = env.branchCatanSetupSearch(((Number) root.get("handle")).intValue(), 0);
+            root = (JSONObject) new JSONParser().parse(env.getCatanSetupSearchNodeJson(child));
+        }
+        assertEquals(Boolean.TRUE, root.get("terminalSetup"));
+        env.closeCatanSetupSearch();
+    }
+
+    @Test
+    public void preRollCheckpointRendersAndResumesTheSameDiceSequence() throws Exception {
+        PyTAG paused = env(915), normal = env(915);
+        Path report = temporary.getRoot().toPath().resolve("result.json");
+        Path png = temporary.getRoot().toPath().resolve("setup.png");
+        paused.configureCatanExperiment(report.toString(), "{\"seats\":4}");
+        paused.configureCatanPreRollCheckpoint();
+        paused.reset(); normal.reset();
+        Path firstFrame = temporary.getRoot().toPath().resolve("first-placement.png");
+        for (int i = 0; i < 8; i++) {
+            paused.step(0); normal.step(0);
+            if (i == 0) {
+                paused.saveCatanBoardPng(firstFrame.toString());
+                assertNotNull(ImageIO.read(firstFrame.toFile()));
+            }
+        }
+        assertTrue(paused.isCatanBeforeFirstRoll());
+        assertEquals(0, paused.getActionMask().length);
+        JSONObject checkpoint = (JSONObject) new JSONParser().parse(paused.getCatanSetupCheckpointJson());
+        assertEquals(8, ((JSONArray) checkpoint.get("placements")).size());
+        paused.saveCatanBoardPng(png.toString());
+        assertNotNull(ImageIO.read(png.toFile()));
+        assertThrows(java.nio.file.FileAlreadyExistsException.class, () -> paused.saveCatanBoardPng(png.toString()));
+        assertThrows(IllegalStateException.class, () -> paused.step(0));
+        paused.resumeCatanFirstRoll();
+        assertFalse(paused.isCatanBeforeFirstRoll());
+        assertEquals(normal.getObservationJson(), paused.getObservationJson());
+        assertEquals(normal.getActionMask().length, paused.getActionMask().length);
+        assertThrows(IllegalStateException.class, paused::resumeCatanFirstRoll);
     }
 
     @Test

@@ -68,15 +68,15 @@ class SetupFeaturesTest(unittest.TestCase):
                 2: player(["ORE", "GRAIN", "WOOL"], [6]),
                 3: player(["BRICK", "LUMBER", "ORE", "GRAIN", "WOOL"], [6])}
         scores = scorer.position_scores(base)
-        self.assertEqual(scores[0], 40 + 10 + 7 + 6 * (0.25 + 0.25))
-        self.assertEqual(scores[1], 40 + 10 - 6 + 6 * 0.25)
-        self.assertEqual(scores[2], 40 + 10 + 8 + 6 * 0.25)
-        self.assertEqual(scores[3], 40 + 10 + 10 + 6 * (0.25 + 0.15 + 0.25))
+        self.assertEqual(scores[0], 100 + 20 + 7 + 6 * (0.25 + 0.25))
+        self.assertEqual(scores[1], 100 + 20 - 6 + 6 * 0.25)
+        self.assertEqual(scores[2], 100 + 20 + 8 + 6 * 0.25)
+        self.assertEqual(scores[3], 100 + 20 + 10 + 6 * (0.25 + 0.15 + 0.25))
         utilities = scorer.evaluate_setup(base)
         self.assertAlmostEqual(utilities[0], scores[0] - 0.35 * scores[3])
         boosted = {**base, 3: {**base[3], "totalPips": 30}}
-        self.assertAlmostEqual(scorer.evaluate_setup(boosted)[0] - utilities[0], -0.35 * 20)
-        self.assertAlmostEqual(scorer.evaluate_setup(boosted)[3] - utilities[3], 20)
+        self.assertAlmostEqual(scorer.evaluate_setup(boosted)[0] - utilities[0], -0.35 * 50)
+        self.assertAlmostEqual(scorer.evaluate_setup(boosted)[3] - utilities[3], 50)
         with self.assertRaises(ValueError):
             scorer.evaluate_setup({0: base[0]})
 
@@ -102,20 +102,20 @@ class SetupFeaturesTest(unittest.TestCase):
         score = scorer.position_scores(base)
         shortfall = {**base, 0: player(9), 1: player(8)}
         reduced = scorer.position_scores(shortfall)
-        self.assertEqual(score[0] - reduced[0], 21)  # one pip and 20-point seat-0 penalty
-        self.assertEqual(score[1] - reduced[1], 7)   # one pip and six-point later-seat penalty
+        self.assertEqual(score[0] - reduced[0], 22)  # two first-pip points and 20-point seat-0 penalty
+        self.assertEqual(score[1] - reduced[1], 8)   # two first-pip points and six-point later-seat penalty
         # Total settlement production still contributes regardless of second-settlement pips.
         weaker_second = {**base, 0: {**base[0], "totalPips": 18}}
-        self.assertEqual(score[0] - scorer.position_scores(weaker_second)[0], 4)
+        self.assertEqual(score[0] - scorer.position_scores(weaker_second)[0], 10)
 
     def test_road_bonus_and_block_penalty_are_small(self):
         scorer = WeightedSetupEvaluator()
         player = {"resourcePips": {}, "totalPips": 20, "firstSettlementPips": 10,
                   "expansionSpotPips": [], "openRoads": 1, "blockedRoads": 1}
         features = {p: player.copy() for p in range(4)}
-        self.assertEqual(scorer.position_scores(features)[0], 40 + 10 + 0.5 - 1)
+        self.assertEqual(scorer.position_scores(features)[0], 100 + 20 + 0.5 - 1)
         features[0] = {**player, "openRoads": 2, "blockedRoads": 0}
-        self.assertEqual(scorer.position_scores(features)[0], 40 + 10 + 1)
+        self.assertEqual(scorer.position_scores(features)[0], 100 + 20 + 1)
 
     def test_first_placement_identity_is_used_at_leaf(self):
         data = completed_board()

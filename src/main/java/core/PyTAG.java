@@ -8,6 +8,14 @@ import core.interfaces.ITreeActionSpace;
 import core.interfaces.IStateFeatureJSON;
 import games.GameType;
 import games.catan.CatanExperimentRecorder;
+import games.catan.CatanForwardModel;
+import games.catan.gui.CatanBoardView;
+import players.PlayerFactory;
+import players.mcts.MCTSPlayer;
+import javax.imageio.ImageIO;
+import java.awt.*;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
 import games.catan.CatanGameState;
 import games.catan.CatanSetupObservation;
 import games.catan.CatanSetupSearch;
@@ -100,6 +108,10 @@ public class PyTAG {
     private CatanSetupSearch catanSetupSearch;
     private Path catanReportPath;
     private Object catanReportMetadata;
+    private final Map<Integer, Integer> firstSetupVertices = new LinkedHashMap<>();
+    private final MCTSPlayer[] setupMCTS = new MCTSPlayer[4];
+    private final MCTSPlayer[] playMCTS = new MCTSPlayer[4];
+    private boolean catanPreRollCheckpoint;
 
     public static String getSupportedGames(){
         /* returns the supported games with the corresponding feature extractors */
@@ -218,6 +230,11 @@ public class PyTAG {
             Object phase = gameState.getGamePhase();
             int owner = gameState.getCurrentPlayer();
             forwardModel.next(gameState, action);
+            if (action instanceof PlaceSettlementWithRoad p && gameState instanceof CatanGameState catan) {
+                CatanTile tile = catan.getTile(p.hex);
+                firstSetupVertices.putIfAbsent(p.player,
+                        CatanSetupObservation.vertexIds(catan).get(tile.getVertexID(p.vertex)));
+            }
             if (catanRecorder != null)
                 catanRecorder.afterAction((CatanGameState) gameState, action, phase, owner, lastSeed);
         } else if (forwardModel instanceof ITreeActionSpace) {
@@ -234,6 +251,7 @@ public class PyTAG {
 
     public void reset(){
         closeCatanSetupSearch();
+        firstSetupVertices.clear();
         // Reset game instance, run built-in agents until a python agent is required to make a decision
         this.lastSeed = seedRandom.nextLong();
         this.game.reset(players, lastSeed);
@@ -243,6 +261,12 @@ public class PyTAG {
         this.game.setTurnPause(0);
         this.gameState = game.getGameState();
         this.forwardModel = game.getForwardModel();
+        if (catanPreRollCheckpoint)
+            ((CatanForwardModel) forwardModel).armBeforeFirstRoll((CatanGameState) gameState);
+        for (int seat = 0; seat < 4; seat++) {
+            if (setupMCTS[seat] != null) initialiseCatanMCTS(setupMCTS[seat], seat);
+            if (playMCTS[seat] != null) initialiseCatanMCTS(playMCTS[seat], seat);
+        }
         this.availableActions = forwardModel.computeAvailableActions(gameState);
 
         
@@ -337,6 +361,7 @@ public class PyTAG {
 
 
     public AbstractGameState step(int actionId) throws Exception{
+        if (isCatanBeforeFirstRoll()) throw new IllegalStateException("Resume the first roll before stepping");
         // execute action and loop until an RL agent is required to make a decision
         if (isDone()){
             throw new Exception("Need to reset the environment after each finished episode");
@@ -345,6 +370,10 @@ public class PyTAG {
         }
         // executes the seleted actions
         executeAction(actionId);
+        if (isCatanBeforeFirstRoll()) {
+            availableActions = List.of(); // No legal main-game choice exists until resume rolls the dice.
+            return gameState.copy(gameState.getCurrentPlayer());
+        }
         if (isDone()){
             availableActions = List.of();
             return gameState.copy(gameState.getCurrentPlayer());
@@ -382,11 +411,125 @@ public class PyTAG {
         if (!(catanReportMetadata instanceof Map)) throw new IllegalArgumentException("Metadata must be a JSON object");
     }
 
+    /** Keep two independently seeded TAG search agents per seat, if both roles use TAG MCTS. */
+    public void configureCatanMCTS(int seat, String role, String profilePath, long seed) {
+        if (!(game.getGameState() instanceof CatanGameState) || seat < 0 || seat >= 4)
+            throw new IllegalArgumentException("Expected a four-seat Catan game");
+        AbstractPlayer player = PlayerFactory.createPlayer(profilePath);
+        if (!(player instanceof MCTSPlayer mcts))
+            throw new IllegalArgumentException("Profile is not a TAG MCTS player: " + profilePath);
+        mcts.getParameters().setParameterValue("randomSeed", (int) seed);
+        mcts.getParameters().setRandomSeed(seed);
+        mcts.getParameters().setParameterValue("resetSeedEachGame", true);
+        mcts.getParameters().resetSeedEachGame = true;
+        if ("setup".equals(role)) setupMCTS[seat] = mcts;
+        else if ("play".equals(role)) playMCTS[seat] = mcts;
+        else throw new IllegalArgumentException("Expected setup or play role");
+    }
+
+    private void initialiseCatanMCTS(MCTSPlayer mcts, int seat) {
+        mcts.setPlayerID(seat);
+        mcts.setForwardModel(forwardModel);
+        mcts.initializePlayer(gameState.copy(seat));
+    }
+
+    /** Select only an action that can be uniquely matched to the current live legal list. */
+    public int chooseCatanMCTSAction(int seat, String role) {
+        if (!(gameState instanceof CatanGameState state) || seat != state.getCurrentPlayer()
+                || isCatanBeforeFirstRoll()) throw new IllegalStateException("Not an active Catan decision");
+        boolean setup = state.getGamePhase() == CatanGameState.CatanGamePhase.Setup;
+        if (setup != "setup".equals(role) || (!setup && !"play".equals(role)))
+            throw new IllegalArgumentException("Wrong MCTS role for current phase");
+        MCTSPlayer mcts = setup ? setupMCTS[seat] : playMCTS[seat];
+        if (mcts == null) throw new IllegalStateException("MCTS role not configured for seat " + seat);
+        AbstractGameState observation = gameState.copy(seat);
+        List<AbstractAction> observed = forwardModel.computeAvailableActions(observation);
+        if (observed.size() != availableActions.size()) throw new IllegalStateException("Live actions changed");
+        for (int i = 0; i < observed.size(); i++)
+            if (!sameAction(observed.get(i), availableActions.get(i)))
+                throw new IllegalStateException("Live action order changed at " + i);
+        mcts.registerUpdatedObservation(observation);
+        AbstractAction selected = mcts.getAction(observation, observed);
+        // Action text is a display label, not an identity: some Catan actions
+        // print the same text despite having different internal choices.
+        // Prefer the action's equality contract; if the legal list contains
+        // equivalent duplicates, either index has the same effect.
+        for (int i = 0; i < observed.size(); i++)
+            if (selected.getClass() == observed.get(i).getClass() && selected.equals(observed.get(i)))
+                return i;
+        int textMatch = -1;
+        for (int i = 0; i < observed.size(); i++) {
+            if (selected.getClass() == observed.get(i).getClass()
+                    && selected.toString().equals(observed.get(i).toString())) {
+                if (textMatch != -1)
+                    throw new IllegalStateException("TAG MCTS action has multiple text matches but no equal legal action: "
+                            + selected.getClass().getSimpleName() + " (seat " + seat + ")");
+                textMatch = i;
+            }
+        }
+        if (textMatch < 0) throw new IllegalStateException("TAG MCTS returned an illegal action: " + selected);
+        return textMatch;
+    }
+
+    private static boolean sameAction(AbstractAction a, AbstractAction b) {
+        return a.getClass() == b.getClass() &&
+                (a.equals(b) || a.toString().equals(b.toString()));
+    }
+
+    /** Opt-in pause *before* TAG's first setup-to-main dice roll. Configure before reset. */
+    public void configureCatanPreRollCheckpoint() {
+        if (!(game.getGameState() instanceof CatanGameState)) throw new IllegalStateException("Not Catan");
+        catanPreRollCheckpoint = true;
+    }
+
+    public boolean isCatanBeforeFirstRoll() {
+        return gameState instanceof CatanGameState state && forwardModel instanceof CatanForwardModel model
+                && model.isBeforeFirstRoll(state);
+    }
+
+    public String getCatanSetupCheckpointJson() {
+        if (!isCatanBeforeFirstRoll() || catanRecorder == null)
+            throw new IllegalStateException("No pre-roll setup checkpoint");
+        Map<String, Object> checkpoint = catanRecorder.setupCheckpoint(lastSeed);
+        checkpoint.put("diceSeed", ((games.catan.CatanParameters) gameState.getGameParameters()).diceSeed);
+        return org.json.simple.JSONValue.toJSONString(checkpoint);
+    }
+
+    /** Render the live TAG board during setup or at the pre-roll checkpoint. */
+    public void saveCatanBoardPng(String filename) throws Exception {
+        if (!(gameState instanceof CatanGameState state) ||
+                (state.getGamePhase() != CatanGameState.CatanGamePhase.Setup && !isCatanBeforeFirstRoll()))
+            throw new IllegalStateException("Board snapshot requires setup or the pre-roll checkpoint");
+        CatanBoardView view = new CatanBoardView((CatanGameState) gameState);
+        Dimension size = view.getPreferredSize();
+        view.setSize(size);
+        BufferedImage image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setColor(java.awt.Color.WHITE);
+            graphics.fillRect(0, 0, size.width, size.height);
+            view.paint(graphics);
+        } finally { graphics.dispose(); }
+        Path path = Path.of(filename).toAbsolutePath();
+        Files.createDirectories(path.getParent());
+        try (java.io.OutputStream stream = Files.newOutputStream(path,
+                java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
+            if (!ImageIO.write(image, "png", stream)) throw new IllegalStateException("PNG writer unavailable");
+        }
+    }
+
+    /** Continue the SAME game, rolling exactly once and returning to the next Python decision. */
+    public void resumeCatanFirstRoll() {
+        if (!isCatanBeforeFirstRoll()) throw new IllegalStateException("No pending first roll");
+        ((CatanForwardModel) forwardModel).resumeFirstRoll((CatanGameState) gameState);
+        availableActions = forwardModel.computeAvailableActions(gameState.copy(gameState.getCurrentPlayer()));
+    }
+
     /** Start a disposable branch tree at the current setup decision. Root handle is 0. */
     public String startCatanSetupSearch() {
         closeCatanSetupSearch();
         if (!(gameState instanceof CatanGameState state)) throw new IllegalStateException("Not Catan");
-        catanSetupSearch = new CatanSetupSearch(state, forwardModel);
+        catanSetupSearch = new CatanSetupSearch(state, forwardModel, firstSetupVertices);
         String root = catanSetupSearch.observe(0);
         // The root's node-local indices must match the live legal list exactly.
         org.json.simple.JSONObject data;
@@ -441,7 +584,17 @@ public class PyTAG {
         Map<String, Object> metadata = (Map<String, Object>) catanReportMetadata;
         Map<String, Object> diagnostics = (Map<String, Object>) metadata.computeIfAbsent(
                 "setupSearchDiagnostics", key -> new LinkedHashMap<String, Object>());
-        diagnostics.put(Integer.toString(seat.intValue()), parsed);
+        String key = Integer.toString(seat.intValue());
+        Object previous = diagnostics.get(key);
+        if (previous == null) diagnostics.put(key, parsed);
+        else if (previous instanceof List<?> list) {
+            ((List<Object>) list).add(parsed);
+        } else {
+            List<Object> history = new ArrayList<>();
+            history.add(previous);
+            history.add(parsed);
+            diagnostics.put(key, history);
+        }
     }
 
     public void closeCatanSetupSearch() {

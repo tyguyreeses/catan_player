@@ -29,6 +29,18 @@ public class CatanExperimentRecorder {
     Map<String, Object> completedBoard() { return boardAfterSetup; }
     List<Map<String, Object>> placements() { return List.copyOf(placements); }
 
+    public Map<String, Object> setupCheckpoint(long seed) {
+        if (placements.size() != 8 || boardAfterSetup == null)
+            throw new IllegalStateException("Setup is not complete");
+        Map<String, Object> checkpoint = new LinkedHashMap<>();
+        checkpoint.put("schemaVersion", 1);
+        checkpoint.put("gameSeed", seed);
+        checkpoint.put("experiment", metadata);
+        checkpoint.put("placements", placements());
+        checkpoint.put("boardAfterSetup", boardAfterSetup);
+        return checkpoint;
+    }
+
     public CatanExperimentRecorder(Path output, Object metadata) {
         this.output = output;
         this.metadata = metadata;

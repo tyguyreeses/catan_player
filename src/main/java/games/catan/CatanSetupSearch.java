@@ -17,6 +17,11 @@ public final class CatanSetupSearch {
     private int nextHandle = 1;
 
     public CatanSetupSearch(CatanGameState live, AbstractForwardModel model) {
+        this(live, model, null);
+    }
+
+    /** Prior first placements must come from the live episode's action history after second placements begin. */
+    public CatanSetupSearch(CatanGameState live, AbstractForwardModel model, Map<Integer, Integer> recordedFirst) {
         if (live.getGamePhase() != CatanGameState.CatanGamePhase.Setup)
             throw new IllegalStateException("Search requires setup");
         this.model = model;
@@ -30,9 +35,16 @@ public final class CatanSetupSearch {
                     .distinct().filter(id -> id >= 0)
                     .filter(id -> ((games.catan.components.Building) live.getGraph().getNodeByID(id)).getOwnerId() == owner)
                     .map(vertices::get).toList();
-            if (occupied.size() > 1)
-                throw new IllegalStateException("Start search before any seat's second placement");
-            if (!occupied.isEmpty()) first.put(player, occupied.get(0));
+            if (occupied.size() > 2 || (recordedFirst != null &&
+                    (occupied.isEmpty() == recordedFirst.containsKey(player))))
+                throw new IllegalStateException("First-placement history differs from setup board");
+            if (!occupied.isEmpty()) {
+                if (recordedFirst == null && occupied.size() > 1)
+                    throw new IllegalStateException("First-placement history required after second placement");
+                int id = recordedFirst == null ? occupied.get(0) : recordedFirst.get(player);
+                if (!occupied.contains(id)) throw new IllegalStateException("First settlement is not owned by seat " + player);
+                first.put(player, id);
+            }
         }
         nodes.put(0, (CatanGameState) live.copy(live.getCurrentPlayer()));
         firstVertices.put(0, first);

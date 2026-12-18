@@ -15,8 +15,8 @@ FIRST_SETTLEMENT_TARGET_PIPS_SEAT_0 = 10
 FIRST_SETTLEMENT_TARGET_PIPS_LATER_SEATS = 9
 FIRST_SETTLEMENT_SHORTFALL_PENALTY_SEAT_0 = 20.0  # per pip below target; not a guarantee
 FIRST_SETTLEMENT_SHORTFALL_PENALTY_LATER_SEATS = 6.0
-TOTAL_PIP_WEIGHT = 2.0
-FIRST_SETTLEMENT_PIP_WEIGHT = 1.0
+TOTAL_PIP_WEIGHT = 5.0  # both settlements; production should dominate small coverage/road bonuses
+FIRST_SETTLEMENT_PIP_WEIGHT = 2.0
 ALL_FIVE_BONUS = 10.0
 ORE_GRAIN_WOOL_BONUS = 8.0
 BRICK_LUMBER_BONUS = 7.0
@@ -28,6 +28,7 @@ EXPANSION_BRICK_LUMBER_BOOST = 0.25
 ROAD_OPEN_BONUS = 0.5  # per owned setup road with at least one reachable prospect
 ROAD_BLOCKED_PENALTY = -1.0  # per road with no prospect one extension away
 OPPONENT_PENALTY = 0.35
+ROOT_PIP_PRIOR_WEIGHT = 0.03  # selection-only, decays with visits; never added to leaf utility
 
 
 def extract_candidate_features(observation: dict, choice: dict) -> dict:
@@ -263,17 +264,17 @@ class _TreeNode:
     children: dict = field(default_factory=dict)
 
 
-class MCTSFirstPlacementPolicy:
-    """Fresh four-seat, acting-seat UCT from the live first-placement board.
+class MCTSSetupPlacementPolicy:
+    """Fresh four-seat, acting-seat UCT from either live setup placement.
 
     `simulator_factory` supplies a context-managed SetupSimulator; no search node is
     ever played on the live board. Greedy rollouts are an approximation to strong,
     self-interested placement, not a model of the real shared control policy.
     """
-    VERSION = "setup-multiplayer-uct-v1"
+    VERSION = "setup-multiplayer-uct-v4"
 
     def __init__(self, simulator_factory, seat: int, seed: int, simulations: int = 256,
-                 transitions: int = 12000, exploration: float = 1.4,
+                 transitions: int = 12000, exploration: float = 0.25,
                  rollout_model: str = "greedy", evaluator=None, retained_limit: int = 1800):
         if (not 0 <= seat < 4 or simulations < 1 or transitions < 1
                 or not 2 <= retained_limit <= 2040):
@@ -319,12 +320,14 @@ class MCTSFirstPlacementPolicy:
         # Fallback must remain deterministic even with stochastic rollout exploration.
         return min(root["choices"], key=lambda c: (-self._rank(root, c), c["index"]))["index"]
 
-    def _select(self, tree):
+    def _select(self, tree, root_pips=None):
         actor = tree.observation["playerId"]
         return max(sorted(tree.children), key=lambda index: (
             tree.children[index].totals[actor] / tree.children[index].visits / 100.0
             + self.exploration * math.sqrt(math.log(max(tree.visits, 1)) /
-                                           tree.children[index].visits), -index))
+                                           tree.children[index].visits)
+            + (ROOT_PIP_PRIOR_WEIGHT * root_pips[index] / (tree.children[index].visits + 1)
+               if root_pips is not None else 0), -index))
 
     def choose(self, observation: dict, choices: list[dict]) -> int:
         started = time.monotonic()
@@ -332,9 +335,10 @@ class MCTSFirstPlacementPolicy:
         reason = None
         with self.simulator_factory() as sim:
             root = sim.root
-            if (root["terminalSetup"] or root["playerId"] != self.seat
-                    or str(self.seat) in root["firstSettlementVertexIds"]):
-                raise ValueError("MCTS root must be this seat's first setup decision")
+            owned = sum(v["owner"] == self.seat for v in root["board"]["vertices"])
+            if (root["terminalSetup"] or root["playerId"] != self.seat or owned > 1
+                    or (str(self.seat) in root["firstSettlementVertexIds"]) != (owned == 1)):
+                raise ValueError("MCTS root must be this seat's next setup decision")
             if [(c["index"], self._key(c)) for c in root["choices"]] != [
                     (c["index"], self._key(c)) for c in choices]:
                 raise ValueError("Live root actions differ from TAG search actions")
@@ -342,9 +346,16 @@ class MCTSFirstPlacementPolicy:
                 raise ValueError("No legal root setup actions")
             tree = _TreeNode(root)
             retained = 1
+            # Rank each TAG-legal settlement-and-road pair by public current-board
+            # production. Keep EVERY action eligible; the prior only steers finite
+            # search effort and is never counted as a terminal reward.
+            root_pips = {c["index"]: extract_candidate_features(root, c)["totalPips"]
+                         for c in choices}
+            ranked_root = sorted(choices, key=lambda c: (
+                -root_pips[c["index"]], -self._rank(root, c), c["index"]))
             # A complete rollout can require up to eight transitions. Do not
             # quietly drop legal root actions to fit a smaller resource budget.
-            remaining = 8 - len(root["firstSettlementVertexIds"])
+            remaining = 8 - sum(v["owner"] >= 0 for v in root["board"]["vertices"])
             if (self.simulations < len(choices) or self.transitions < len(choices) * remaining
                     or self.retained_limit <= len(choices)):
                 reason = "insufficient-budget-for-all-root-actions"
@@ -360,7 +371,8 @@ class MCTSFirstPlacementPolicy:
                             if unexpanded:
                                 # At the root cover all actions first; elsewhere favour
                                 # acting-seat provisional quality, preserving road alternatives.
-                                index = (min(unexpanded) if node is tree else
+                                index = (next(c["index"] for c in ranked_root if c["index"] in unexpanded)
+                                         if node is tree else
                                          min((c for c in local["choices"] if c["index"] in unexpanded),
                                              key=lambda c: (-self._rank(local, c), c["index"]))["index"])
                                 if used >= self.transitions or retained >= self.retained_limit:
@@ -373,7 +385,7 @@ class MCTSFirstPlacementPolicy:
                                 path.append(node)
                                 retained += 1
                                 break
-                            index = self._select(node)
+                            index = self._select(node, root_pips if node is tree else None)
                             node = node.children[index]
                             path.append(node)
                         if reason:
@@ -409,26 +421,39 @@ class MCTSFirstPlacementPolicy:
                           for c in choices)
             if not covered:
                 reason = reason or "root-coverage-incomplete"
-                index = self._fallback(root)
+                index = ranked_root[0]["index"]  # deterministic best public-pip legal fallback
             else:
+                # With ~100 root actions, a small budget often gives many actions
+                # identical visit counts. Breaking that tie by list index alone
+                # disregards the terminal scores (including production pips).
                 index = max((c["index"] for c in choices),
-                            key=lambda i: (tree.children[i].visits, -i))
+                            key=lambda i: (tree.children[i].visits,
+                                           tree.children[i].totals[self.seat] / tree.children[i].visits,
+                                           root_pips[i], -i))
             self.diagnostics = {"version": self.VERSION, "seat": self.seat, "seed": self.seed,
                                 "simulationsRequested": self.simulations, "simulationsCompleted": completed,
                                 "transitionBudget": self.transitions, "transitionsUsed": used,
                                 "retainedNodeLimit": self.retained_limit, "retainedNodes": retained,
                                 "exploration": self.exploration, "rolloutModel": self.rollout_model,
                                 "opponentModel": "self-interested-greedy-public-setup",
-                                "rootActionCount": len(choices), "rootVisits": {
+                                "rootActionCount": len(choices),
+                                "rootActionPips": {str(i): pips for i, pips in root_pips.items()},
+                                "rootPipPriorWeight": ROOT_PIP_PRIOR_WEIGHT,
+                                "bestLegalRootPips": max(root_pips.values()),
+                                "chosenRootPips": root_pips[index], "rootVisits": {
                                     str(c["index"]): tree.children[c["index"]].visits if c["index"] in tree.children else 0
                                     for c in choices}, "rootMeanUtilities": {
                                     str(i): tree.children[i].totals[self.seat] / tree.children[i].visits
                                     for i in tree.children if tree.children[i].visits},
                                 "fallbackReason": reason,
-                                "fallbackPolicy": "public-greedy-then-index" if not covered else None,
+                                "fallbackPolicy": "highest-legal-pips-then-public-fit" if not covered else None,
                                 "chosenIndex": index,
                                 "elapsedSeconds": time.monotonic() - started}
             return index
+
+
+# Keep existing imports working for first-placement-only experiments.
+MCTSFirstPlacementPolicy = MCTSSetupPlacementPolicy
 
 
 def diagnostic_features(java_env) -> list[dict]:
