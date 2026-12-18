@@ -12,11 +12,15 @@ I am comparing four-seat games on the same ten input seeds (42–51) under five 
 
 Completed results so far (seeds 42–51; only full-game outcome files count):
 
-- **All-random baseline:** All four players used random setup and random play. All 10 games finished. Wins by seat 0, 1, 2, and 3: 2, 2, 2, and 4. In three games, TAG assigned a winner at its turn limit without anyone reaching the usual victory-point threshold.
-- **Research setup at seats 0 and 2, random setup at seats 1 and 3:** Everyone played randomly afterward. All 10 games finished. Wins by seat: 2, 1, 7, and 0. The research-setup seats won 9 of 10 games.
-- **Research setup at seats 1 and 3, random setup at seats 0 and 2:** Everyone played randomly afterward. All 10 games finished. Wins by seat: 1, 4, 0, and 5. The research-setup seats won 9 of 10 games.
-- **All-random setup, high-budget TAG MCTS play:** Six of 10 games have finished (seeds 42–47). Wins by seat: 3, 2, 1, and 0. The other four games have no recorded outcomes yet.
-- **Research setup at seats 0 and 2, random setup at seats 1 and 3, high-budget TAG MCTS play for everyone:** Eight of 10 games have finished (seeds 42–49). Wins by seat: 3, 2, 3, and 0. Research-setup seats won 6 of 8 games; random-setup seats won 2. The other two games have no recorded outcomes yet.
+| Setup policy (seats 0 / 1 / 2 / 3) | Playing policy (all seats) | Completed seeds | Wins (seats 0 / 1 / 2 / 3) | Research-setup wins |
+| --- | --- | --- | --- | --- |
+| random / random / random / random | random | 42–51 (10/10) | 2 / 2 / 2 / 4 | n/a |
+| research / random / research / random | random | 42–51 (10/10) | 2 / 1 / 7 / 0 | 9/10 |
+| random / research / random / research | random | 42–51 (10/10) | 1 / 4 / 0 / 5 | 9/10 |
+| random / random / random / random | high-budget TAG MCTS | 42–47 (6/10) | 3 / 2 / 1 / 0 | n/a |
+| research / random / research / random | high-budget TAG MCTS | 42–49 (8/10) | 3 / 2 / 3 / 0 | 6/8 |
+
+In three of the all-random-setup/all-random-play games, TAG assigned a winner at its turn limit without anyone reaching the usual victory-point threshold. The two high-budget conditions still have four and two games without recorded outcomes, respectively.
 
 Across the two complete mixed-setup conditions with random play, research-setup players won 18 of 20 games. Swapping which seats received research setup helps check for a seat-order advantage. This is promising evidence within these specific conditions, but it does not yet show that setup matters more than playing strategy: the two high-budget MCTS conditions are incomplete, and the same ten seeds are reused across conditions. Reusing seeds aids reproducibility but does not guarantee identical future dice sequences once games diverge.
 
