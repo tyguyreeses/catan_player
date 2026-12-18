@@ -10,6 +10,7 @@ import games.GameType;
 import games.catan.CatanExperimentRecorder;
 import games.catan.CatanGameState;
 import games.catan.CatanSetupObservation;
+import games.catan.CatanSetupSearch;
 import games.catan.actions.setup.PlaceSettlementWithRoad;
 import games.catan.components.CatanTile;
 import org.json.simple.parser.JSONParser;
@@ -96,6 +97,7 @@ public class PyTAG {
     private Random seedRandom; // Random used for setting the seed for each episode
     private long lastSeed;
     private CatanExperimentRecorder catanRecorder;
+    private CatanSetupSearch catanSetupSearch;
     private Path catanReportPath;
     private Object catanReportMetadata;
 
@@ -208,6 +210,7 @@ public class PyTAG {
 
     // Plays an action given an actionID
     public void executeAction(int actionID) throws Exception {
+        closeCatanSetupSearch(); // Branch handles belong to the current live decision only.
         if (!(forwardModel instanceof ITreeActionSpace)) {
             if (actionID < 0 || actionID >= availableActions.size())
                 throw new IndexOutOfBoundsException("Invalid action index: " + actionID);
@@ -230,6 +233,7 @@ public class PyTAG {
     // --End of Wrapper Functions--
 
     public void reset(){
+        closeCatanSetupSearch();
         // Reset game instance, run built-in agents until a python agent is required to make a decision
         this.lastSeed = seedRandom.nextLong();
         this.game.reset(players, lastSeed);
@@ -376,6 +380,53 @@ public class PyTAG {
         catanReportPath = Path.of(outputPath);
         catanReportMetadata = new JSONParser().parse(metadataJson);
         if (!(catanReportMetadata instanceof Map)) throw new IllegalArgumentException("Metadata must be a JSON object");
+    }
+
+    /** Start a disposable branch tree at the current setup decision. Root handle is 0. */
+    public String startCatanSetupSearch() {
+        closeCatanSetupSearch();
+        if (!(gameState instanceof CatanGameState state)) throw new IllegalStateException("Not Catan");
+        catanSetupSearch = new CatanSetupSearch(state, forwardModel);
+        String root = catanSetupSearch.observe(0);
+        // The root's node-local indices must match the live legal list exactly.
+        org.json.simple.JSONObject data;
+        try {
+            data = (org.json.simple.JSONObject) new JSONParser().parse(root);
+        } catch (org.json.simple.parser.ParseException e) {
+            closeCatanSetupSearch();
+            throw new IllegalStateException(e);
+        }
+        String live = getCatanSetupActionsJson();
+        try {
+            org.json.simple.JSONArray choices = (org.json.simple.JSONArray) data.get("choices");
+            org.json.simple.JSONArray liveChoices = (org.json.simple.JSONArray) new JSONParser().parse(live);
+            if (choices.size() != liveChoices.size()) throw new IllegalStateException("Root actions differ from live actions");
+            for (int i = 0; i < choices.size(); i++) {
+                Map<?, ?> a = (Map<?, ?>) choices.get(i), b = (Map<?, ?>) liveChoices.get(i);
+                if (!a.get("settlementVertexId").equals(b.get("settlementVertexId")) ||
+                        !a.get("roadEdgeId").equals(b.get("roadEdgeId")))
+                    throw new IllegalStateException("Root action index differs from live index " + i);
+            }
+        } catch (RuntimeException | org.json.simple.parser.ParseException e) {
+            closeCatanSetupSearch();
+            throw new IllegalStateException("Invalid setup search root", e);
+        }
+        return root;
+    }
+
+    public String getCatanSetupSearchNodeJson(int handle) {
+        if (catanSetupSearch == null) throw new IllegalStateException("No active setup search");
+        return catanSetupSearch.observe(handle);
+    }
+
+    public int branchCatanSetupSearch(int handle, int index) {
+        if (catanSetupSearch == null) throw new IllegalStateException("No active setup search");
+        return catanSetupSearch.branch(handle, index);
+    }
+
+    public void closeCatanSetupSearch() {
+        if (catanSetupSearch != null) catanSetupSearch.close();
+        catanSetupSearch = null;
     }
 
     /** Current flat setup choices, aligned exactly with getActionMask indices. */

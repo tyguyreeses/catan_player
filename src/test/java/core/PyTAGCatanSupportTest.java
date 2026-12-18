@@ -47,6 +47,62 @@ public class PyTAGCatanSupportTest {
     }
 
     @Test
+    public void hypotheticalSetupBranchesDoNotAdvanceLiveEpisode() throws Exception {
+        PyTAG env = env(123);
+        env.reset();
+        String before = env.getObservationJson();
+        String actions = env.getCatanSetupActionsJson();
+        JSONObject root = (JSONObject) new JSONParser().parse(env.startCatanSetupSearch());
+        assertEquals(2L, root.get("schemaVersion"));
+        assertEquals(((JSONArray) new JSONParser().parse(actions)).size(), ((JSONArray) root.get("choices")).size());
+        JSONObject road = (JSONObject) ((JSONArray) ((JSONObject) root.get("board")).get("roads")).get(0);
+        assertEquals(2, ((JSONArray) road.get("endpointVertexIds")).size());
+        int childHandle = env.branchCatanSetupSearch(0, 0);
+        int siblingHandle = env.branchCatanSetupSearch(0, 1);
+        assertEquals(root, new JSONParser().parse(env.getCatanSetupSearchNodeJson(0)));
+        JSONObject sibling = (JSONObject) new JSONParser().parse(env.getCatanSetupSearchNodeJson(siblingHandle));
+        assertNotEquals(((JSONObject) sibling.get("board")),
+                ((JSONObject) ((JSONObject) new JSONParser().parse(env.getCatanSetupSearchNodeJson(childHandle))).get("board")));
+        JSONObject child = (JSONObject) new JSONParser().parse(env.getCatanSetupSearchNodeJson(childHandle));
+        assertEquals(1L, child.get("playerId"));
+        assertEquals(((JSONObject) ((JSONArray) root.get("choices")).get(0)).get("settlementVertexId"),
+                ((JSONObject) child.get("firstSettlementVertexIds")).get("0"));
+        assertEquals(before, env.getObservationJson());
+        assertEquals(actions, env.getCatanSetupActionsJson());
+        assertThrows(IndexOutOfBoundsException.class, () -> env.branchCatanSetupSearch(0, -1));
+        assertThrows(IllegalArgumentException.class, () -> env.getCatanSetupSearchNodeJson(999));
+        JSONObject current = child;
+        for (int i = 1; i < 8; i++) {
+            int handle = env.branchCatanSetupSearch(((Number) current.get("handle")).intValue(), 0);
+            current = (JSONObject) new JSONParser().parse(env.getCatanSetupSearchNodeJson(handle));
+            if (i == 2 || i == 3) assertEquals(3L, current.get("playerId"));
+        }
+        assertEquals(Boolean.TRUE, current.get("terminalSetup"));
+        assertEquals(4, ((JSONObject) current.get("firstSettlementVertexIds")).size());
+        assertTrue(((JSONArray) current.get("choices")).isEmpty());
+        assertEquals(before, env.getObservationJson());
+        env.closeCatanSetupSearch();
+        assertThrows(IllegalStateException.class, () -> env.getCatanSetupSearchNodeJson(0));
+        env.step(0);
+        assertThrows(IllegalStateException.class, () -> env.getCatanSetupSearchNodeJson(childHandle));
+    }
+
+    @Test
+    public void searchDoesNotChangeRealGameDiceOrBoard() throws Exception {
+        PyTAG searched = env(89), control = env(89);
+        searched.reset(); control.reset();
+        searched.startCatanSetupSearch();
+        int child = searched.branchCatanSetupSearch(0, 0);
+        searched.getCatanSetupSearchNodeJson(child);
+        searched.closeCatanSetupSearch();
+        for (int i = 0; i < 8; i++) {
+            searched.step(0);
+            control.step(0);
+        }
+        assertEquals(control.getObservationJson(), searched.getObservationJson());
+    }
+
+    @Test
     public void sameResetSeedProducesSameBoard() throws Exception {
         PyTAG a = env(89), b = env(89);
         a.reset(); b.reset();

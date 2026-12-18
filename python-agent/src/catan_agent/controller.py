@@ -5,6 +5,7 @@ Example: python -m catan_agent.controller --output metrics/out/catan-42.json
 import argparse
 import json
 import random
+import sys
 from pathlib import Path
 
 
@@ -55,7 +56,8 @@ def choose_action(pid, state, choices, action_names, placements, policies, contr
     return control.choose(state, choices, action_names)
 
 
-def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max_decisions: int = 10000):
+def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max_decisions: int = 10000,
+        diagnose_setup: bool = False):
     from pytag.pyTAG import MultiAgentPyTAG
     if len(policy_names) != 4 or any(name not in ("random", "production") for name in policy_names):
         raise ValueError("Supply exactly four policies: random or production")
@@ -84,6 +86,9 @@ def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max
             if state["phase"] == "Setup" and len(choices) != len(actions):
                 raise RuntimeError("Missing setup descriptors")
             names = [str(a.getClass().getSimpleName()) for a in actions]
+            if diagnose_setup and state["phase"] == "Setup" and placements[pid] == 0:
+                from catan_agent.algorithms.setup import diagnostic_features
+                print(json.dumps({"seat": pid, "setupFeatures": diagnostic_features(env._java_env)}), file=sys.stderr)
             index = choose_action(pid, state, choices, names, placements, policies, control)
             validate_index(index, mask)
             if state["phase"] == "Setup":
@@ -98,14 +103,33 @@ def run(output: Path, seed: int, policy_names: list[str], control_seed: int, max
         env.close()
 
 
+def list_setup_features(seed: int) -> list[dict]:
+    """Inspect root legal placements without stepping or recording a game."""
+    from pytag.pyTAG import MultiAgentPyTAG
+    from catan_agent.algorithms.setup import diagnostic_features
+    env = MultiAgentPyTAG(["python"] * 4, game_id="Catan", seed=seed, obs_type="json")
+    try:
+        env.reset()
+        return diagnostic_features(env._java_env)
+    finally:
+        env.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--control-seed", type=int, default=1234)
     parser.add_argument("--policies", nargs=4, default=["production", "random", "random", "random"])
+    parser.add_argument("--diagnose-setup", action="store_true", help="Print unscored features at each first decision during a game")
+    parser.add_argument("--features-only", action="store_true", help="Print unscored root choices without playing a game")
     args = parser.parse_args()
-    record = run(args.output, args.seed, args.policies, args.control_seed)
+    if args.features_only:
+        print(json.dumps(list_setup_features(args.seed), indent=2))
+        return
+    if args.output is None:
+        parser.error("--output is required unless --features-only is set")
+    record = run(args.output, args.seed, args.policies, args.control_seed, diagnose_setup=args.diagnose_setup)
     print(json.dumps(record["outcome"], indent=2))
 
 

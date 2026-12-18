@@ -77,6 +77,33 @@ public class CatanSetupObservation implements IStateFeatureJSON {
         return board;
     }
 
+    /** Versioned search-only extension: public road endpoints derived from TAG graph adjacency. */
+    @SuppressWarnings("unchecked")
+    public static Map<String, Object> searchBoard(CatanGameState state) {
+        Map<String, Object> board = board(state);
+        Map<Integer, SortedSet<Integer>> endpoints = new HashMap<>();
+        Map<Integer, Integer> vertexIndex = vertexIds(state), edgeIndex = edgeIds(state);
+        for (CatanTile tile : state.getTiles()) {
+            for (int i = 0; i < 6; i++) {
+                int rawVertex = tile.getVertexID(i);
+                if (rawVertex < 0) continue;
+                Building building = (Building) state.getGraph().getNodeByID(rawVertex);
+                for (Edge edge : building.getEdges()) {
+                    Integer edgeId = edgeIndex.get(edge.getComponentID());
+                    if (edgeId != null)
+                        endpoints.computeIfAbsent(edgeId, ignored -> new TreeSet<>()).add(vertexIndex.get(rawVertex));
+                }
+            }
+        }
+        for (Map<String, Object> road : (List<Map<String, Object>>) board.get("roads")) {
+            int id = (int) road.get("id");
+            SortedSet<Integer> vertices = endpoints.getOrDefault(id, new TreeSet<>());
+            if (vertices.size() != 2) throw new IllegalStateException("Road " + id + " has " + vertices.size() + " endpoints");
+            road.put("endpointVertexIds", new ArrayList<>(vertices));
+        }
+        return board;
+    }
+
     @Override
     public String getObservationJson(AbstractGameState gameState, int playerId) {
         CatanGameState state = (CatanGameState) gameState;
